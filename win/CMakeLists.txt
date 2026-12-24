@@ -84,6 +84,11 @@ include(cmake/sync.cmake)
 include(cmake/pipes.cmake)
 
 # ---------------------------------------------------------------------------
+# Phase 4: sockets and AF_UNIX (M06, M07)
+# ---------------------------------------------------------------------------
+include(cmake/sockets.cmake)
+
+# ---------------------------------------------------------------------------
 # Phase 1 toolchain / API feasibility spike
 # ---------------------------------------------------------------------------
 ipc_lab_add_test(test_toolchain_spike

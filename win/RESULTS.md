@@ -151,3 +151,29 @@
 - 匿名/命名管道、消息模式边界、多实例、DACL 本地化、邮件槽消息边界/超时/大小限制、IOCP 完成端口（含跨进程共享与停止哨兵）在 Debug/Release/Ninja 三套构建全部通过。
 - 所有阻塞点有界（超时 + Job Object 兜底），无挂死；测试结束无残留管道/槽对象与临时文件。
 
+## 5. Phase 4 实测结果：套接字与 AF_UNIX（M06、M07）
+
+结果日期：2026-12-25。`test_winsock_ipc`、`test_af_unix_ipc` 在 Debug + Release + Ninja 下均通过（13/13 全量通过）。
+
+### 5.1 M06 Winsock TCP/UDP 回环（`test_winsock_ipc`）
+
+| 子项 | 实测结果 |
+|---|---|
+| TCP IPv4 回环 | 父进程创建监听套接字（`127.0.0.1:0` 系统分配端口，`SO_EXCLUSIVEADDRUSE`），经句柄列表把监听句柄传给服务端子进程；客户端经命令行拿到端口后 `connect`；5 轮不同长度帧（7/1000/4096/7/1000）双向回显全部一致 |
+| TCP IPv6 回环 | 同上流程绑定 `::1`；本机 IPv6 可用，测试通过（如系统禁用 IPv6 将以 SKIP 记录） |
+| UDP 回环 | 父子各绑一个 UDP 套接字（避免同一端点自回环）；父进程向子进程端点发送 6 个数据报（7/1400/2000 字节），子进程 `recvfrom` 后按源地址原样回显；6 轮回显长度与内容全部一致 |
+
+### 5.2 M07 AF_UNIX（`test_af_unix_ipc`）
+
+| 子项 | 实测结果 |
+|---|---|
+| `SOCK_STREAM` 跨进程 | 服务端子进程在 `%TEMP%\ipc-lab-afunix-...\af.s` 绑定监听（路径长度 < 108）；父进程 `connect` 后交换 5 轮帧（7/1000/4096），回显全部一致；服务端退出前 `DeleteFileW` 删除 socket 文件，父进程验证文件已消失（`GetFileAttributesW == INVALID_FILE_ATTRIBUTES`） |
+| 能力探针 | `socket(AF_UNIX, SOCK_DGRAM)` 失败（实测 WSA 10047，与调研文档一致）；`socket(AF_UNIX, SOCK_SEQPACKET)` 失败（实测 WSA 10044）；不视为产品缺陷，仅记录 |
+
+### 5.3 Phase 4 结论
+
+- Winsock TCP（IPv4/IPv6）与 UDP 回环、AF_UNIX `SOCK_STREAM` 均双进程验证通过；套接字句柄可经 `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` 继承给子进程使用。
+- AF_UNIX 未支持类型（`SOCK_DGRAM`/`SOCK_SEQPACKET`）按能力探针记录实际错误码，不判失败。
+- `winsock2.h` 必须在 `windows.h` 之前包含；`MSG_DONTWAIT` 在 Windows 不存在（非阻塞以 `select` + 阻塞 `send/recv` 组合实现）；`recvfrom` 的源地址参数不能传 NULL（实测 `WSAEFAULT` 10014）。
+
+
