@@ -67,6 +67,44 @@
 - 关键 CMake 处理：MIDL 预处理需要 `cl.exe` 在 `PATH`（在 `cmake/midl.cmake` 中通过 `cmake -E env` 前置 MSVC 编译器目录）；COM IDL 的 `import "unknwn.idl"`/`wtypes.idl` 需要显式加 SDK 的 `um`、`shared`、`winrt` 为 `/I` 搜索目录。
 - 结论：**主方案（自定义接口 + MIDL 生成代理/存根 DLL + HKCU 注册）在纯 C17 下可行**；Phase 6 直接沿用该目标扩展服务端/客户端与 HKCU 注册清理；备选 `[oleautomation]`/`IDispatch` + `oleaut32` 标准封送暂不需要启用。
 
-## 3. 后续阶段结果
+## 3. Phase 2 实测结果：同步原语、句柄传递与共享内存（M01–M03）
 
-Phase 2–8 实测结果将在各阶段完成后追加到本文件。
+结果日期：2026-12-25。由 `test_sync_objects`、`test_handle_passing`、`test_shared_memory`（Debug + Release 均通过）实测得到。
+
+### 3.1 M01 同步对象（`test_sync_objects`）
+
+| 子项 | 实测结果 |
+|---|---|
+| 自动重置事件（双进程） | 创建未触发事件，父进程 `SetEvent` 唤醒等待子进程（退出码 0）；子进程消费信号后事件回到未触发状态；父进程再次 `SetEvent` 可被自身等待消费 |
+| 手动重置事件（双进程） | 两个子进程同时等待同一事件；`SetEvent` 后两个子进程均被唤醒；等待后事件保持触发（手动重置语义），`ResetEvent` 后回到未触发 |
+| 互斥体跨进程竞争 | 父进程创建并持有互斥体；子进程 `WaitForSingleObject` 阻塞（父进程检查子进程仍在运行）；父进程 `ReleaseMutex` 后子进程获得所有权、持有 50ms 后释放并退出码 0；父进程随后可再次获取 |
+| 互斥体放弃语义 | 子进程持锁后父进程用 Job Object `TerminateJobObject` 终止子进程；父进程 `WaitForSingleObject` 返回 `WAIT_ABANDONED`（0x80）；`ReleaseMutex` 后互斥体可正常复用 |
+| 信号量跨进程与计数边界 | 初始 0/最大 3；`ReleaseSemaphore(4)` 被拒绝（`ERROR_TOO_MANY_POSTS`=298）；空信号量等待超时；向阻塞子进程释放 3 个令牌后子进程消费完并退出码 0；`previous_count` 正确回报 0；释放 1 后父进程可等待消费 |
+| 可等待计时器（相对时间） | 子进程等待计时器；父进程 `SetWaitableTimer(-300ms)`；子进程约 300ms 后唤醒（实测 elapsed 在 200–5000ms 区间），退出码 0 |
+| 可等待计时器（绝对时间） | `GetSystemTimeAsFileTime` + 400ms 后 `SetWaitableTimer`；子进程唤醒，elapsed 在预期区间 |
+| 进程/线程句柄等待 | 子进程 `Sleep(150)` 后以退出码 23 退出；父进程 `WaitForSingleObject`+`GetExitCodeProcess` 得到 23；`OpenProcess` 重新打开已退出进程同样得到 23；`CreateThread`+`OpenThread` 等待线程得到退出码 9 |
+
+### 3.2 M02 句柄继承与 `DuplicateHandle`（`test_handle_passing`）
+
+| 子项 | 实测结果 |
+|---|---|
+| 显式句柄列表（`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`） | 父进程创建两个可继承事件 A（未触发）/B（已触发），仅把 A 加入句柄列表并 `CreateProcessW(EXTENDED_STARTUPINFO_PRESENT)`；子进程能等待并 `SetEvent(A)`（父进程观察到 A 被信号）；对 B 的句柄值等待返回 `WAIT_FAILED`，`GetLastError()==ERROR_INVALID_HANDLE(6)`，证明未列入列表的句柄值在子进程中无效 |
+| 同进程 `DuplicateHandle` | 复制句柄与原始句柄指向同一对象；`SetEvent` 原始句柄后复制句柄可等待；关闭原始句柄后对象仍存活（引用计数）；`ResetEvent` 通过复制句柄生效 |
+| 跨进程 `DuplicateHandle` | 父进程创建命名事件与匿名管道（仅继承读端）；`OpenProcess(PROCESS_DUP_HANDLE)` 打开子进程后把事件句柄复制进子进程；通过管道把句柄值写给子进程；子进程 `SetEvent` 后父进程的事件被信号（退出码 0） |
+
+### 3.3 M03 共享内存（`test_shared_memory`）
+
+| 子项 | 实测结果 |
+|---|---|
+| 页文件命名 Section（≥1 MiB） | 2 MiB 页文件 Section 双进程：子进程写入 1.5 MiB 确定性模式，父进程逐字节校验一致；未写区域保持 0；`FlushViewOfFile` 成功；父进程在写区外打标记 0x5A，子进程可读到（同一物理页）；偏移 1 MiB 的视图与基视图别名一致；未对齐视图偏移被拒绝（`ERROR_MAPPED_ALIGNMENT`=1132）；大于 Section 大小的视图被拒绝 |
+| 文件映射与视图保护 | 4 KiB 文件映射（`Local\` 命名）：父进程写初始值 0x11223344；子进程以 `FILE_MAP_COPY`（`PAGE_WRITECOPY`）打开并私有写 0x55667788，父进程视图与文件内容均保持 0x11223344（写时复制不回流）；`FILE_MAP_READ` 只读视图可读、写入触发 `EXCEPTION_ACCESS_VIOLATION`（`__try/__except` 捕获） |
+| 显式 DACL | 以当前用户 SID 构造 `D:P(A;;GA;;;<SID>)` 的 SD，`CreateFileMappingW` 成功；`GetSecurityInfo`+`ConvertSecurityDescriptorToStringSecurityDescriptorW` 回读 DACL 含当前用户 SID、无 Everyone（WD）ACE；同用户可重新打开 |
+| `Global\` 命名空间探针（非提升） | `Global\` Event / Mutex / Semaphore 均可创建并关闭（无需提权，与调研文档 D8 结论一致） |
+| `Global\` file-mapping 探针（非提升） | 创建返回 `ERROR_ACCESS_DENIED`（5）；令牌未提升且不含 `SeCreateGlobalPrivilege`，与预期一致；成功路径留给 `test_elevated`（Phase 7/8） |
+
+### 3.4 Phase 2 结论
+
+- 所有 P0 项在 Debug + Release 非提升套件通过；全部阻塞等待均有超时与 Job 兜底，无挂死。
+- `Local\` 命名空间内共享内存、同步对象、句柄传递均按 Win32 语义工作；`Global\` 权限差异已按对象类型分别记录（同步对象可建、file-mapping 需 `SeCreateGlobalPrivilege`）。
+- 测试结束检查 `%TEMP%` 无 `ipc-lab-*` 残留目录（`ipc_delete_tree` 递归清理成功）。
+

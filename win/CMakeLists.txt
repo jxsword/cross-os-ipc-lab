@@ -74,6 +74,11 @@ ipc_lab_add_test(test_common
 )
 
 # ---------------------------------------------------------------------------
+# Phase 2: synchronization objects, handle passing, shared memory (M01-M03)
+# ---------------------------------------------------------------------------
+include(cmake/sync.cmake)
+
+# ---------------------------------------------------------------------------
 # Phase 1 toolchain / API feasibility spike
 # ---------------------------------------------------------------------------
 ipc_lab_add_test(test_toolchain_spike

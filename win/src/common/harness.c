@@ -65,7 +65,7 @@ BOOL ipc_child_spawn(const wchar_t *exe, const wchar_t *args,
         }
     }
 
-    si.StartupInfo.cb = sizeof(si);
+    si.StartupInfo.cb = use_list ? sizeof(STARTUPINFOEXW) : sizeof(STARTUPINFO);
     if (use_list) {
         SIZE_T i;
         for (i = 0; i < inherit_count; i++) {
@@ -109,11 +109,16 @@ BOOL ipc_child_spawn(const wchar_t *exe, const wchar_t *args,
         }
     }
 
-    if (!CreateProcessW(exe, cmdline, NULL, NULL, use_list ? TRUE : FALSE,
-                        CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
-                        NULL, NULL, &si.StartupInfo, &pi)) {
-        err = GetLastError();
-        goto cleanup;
+    {
+        DWORD flags = CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT;
+        if (use_list) {
+            flags |= EXTENDED_STARTUPINFO_PRESENT;
+        }
+        if (!CreateProcessW(exe, cmdline, NULL, NULL, use_list ? TRUE : FALSE,
+                            flags, NULL, NULL, &si.StartupInfo, &pi)) {
+            err = GetLastError();
+            goto cleanup;
+        }
     }
 
     if (!AssignProcessToJobObject(job, pi.hProcess)) {
