@@ -1,0 +1,6 @@
+LIBRARY ipc_lab_com_proxy
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE
+    DllRegisterServer PRIVATE
+    DllUnregisterServer PRIVATE

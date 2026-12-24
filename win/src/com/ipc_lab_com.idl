@@ -1,0 +1,13 @@
+import "unknwn.idl";
+
+[
+    uuid(7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d),
+    object,
+    pointer_default(unique)
+]
+interface IIPCLabCom : IUnknown
+{
+    HRESULT Add([in] long a, [in] long b, [out] long *result);
+    HRESULT Echo([in, string] const wchar_t *text, [out, string] wchar_t **out_text);
+    HRESULT Shutdown(void);
+};

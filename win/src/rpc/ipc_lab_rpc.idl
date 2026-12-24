@@ -1,0 +1,10 @@
+[
+    uuid(3b4e9d2a-6c1f-4a7e-9b2d-1f5c8e7a0b11),
+    version(1.0),
+    implicit_handle(handle_t ipc_lab_rpc_binding)
+]
+interface ipc_lab_rpc
+{
+    int RpcAdd([in] int a, [in] int b);
+    void RpcShutdown(void);
+}
