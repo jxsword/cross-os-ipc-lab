@@ -114,7 +114,7 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_dbus_wire.c")
     )
 endif()
 
-ipc_lab_add_ipc_test(test_file_ipc test_file_ipc.c 60 "cross-process" ipc_lab_m15)
+ipc_lab_add_ipc_test(test_file_ipc test_file_ipc.c 60 "cross-process" ipc_lab_m15 ipc_lab_m01)
 
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_probes.c")
     add_executable(test_probes tests/test_probes.c)
