@@ -81,7 +81,7 @@ ipc_lab_add_module(m13 io_uring_ipc.c)
 ipc_lab_add_module(m14 dbus_wire.c)
 ipc_lab_add_module(m15 file_ipc.c)
 
-ipc_lab_add_ipc_test(test_sync_primitives test_sync_primitives.c 60 "cross-process" ipc_lab_m01)
+ipc_lab_add_ipc_test(test_sync_primitives test_sync_primitives.c 60 "cross-process" ipc_lab_m01 ipc_lab_m03)
 ipc_lab_add_ipc_test(test_fd_passing test_fd_passing.c 60 "cross-process;socket" ipc_lab_m02)
 ipc_lab_add_ipc_test(test_shared_memory test_shared_memory.c 60 "cross-process;modern" ipc_lab_m03)
 ipc_lab_add_ipc_test(test_pipes test_pipes.c 60 "cross-process" ipc_lab_m04)
