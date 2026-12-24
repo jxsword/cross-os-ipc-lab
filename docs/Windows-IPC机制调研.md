@@ -100,12 +100,12 @@ Windows 的 IPC 不是一张平铺的机制清单，而是一座四层栈：L0 �
 | 字段 | 内容 |
 |---|---|
 | API 范式与形态 | `CreateFileMapping`/`OpenFileMapping` + `MapViewOfFile`/`UnmapViewOfFile`；页文件支持的命名共享内存（`hFile=INVALID_HANDLE_VALUE`）或具名文件支持 |
-| 命名与发现 | 命名对象，前缀语义：`Global\`（跨会话，需 `SeCreateGlobalPrivilege`）、`Local\`（会话私有）、私有命名空间（AppContainer）；管道式 `\\.\pipe\LOCAL\` 语法不可与内核对象前缀混淆[3] |
+| 命名与发现 | 命名对象，前缀语义：`Global\`（跨会话；创建全局 Section/file-mapping、符号链接等对象需 `SeCreateGlobalPrivilege`，打开仍受对象 DACL 限制）、`Local\`（会话私有）、私有命名空间（AppContainer）；管道式 `\\.\pipe\LOCAL\` 语法不可与内核对象前缀混淆[3] |
 | 数据类型与消息边界 | 无类型、无边界：一段可寻址字节数组，协议完全由应用定义 |
 | 生命周期 | Section 对象存在到最后句柄关闭；视图映射随进程或 `UnmapViewOfFile`；页文件内容不持久（页文件支持时进程退出即丢） |
 | 实际应用 | 官方明示：同机多进程高效共享大量数据，须自行同步[6][3]；合理推断（需验证）：图形/音视频缓冲区、大型只读查找表 |
 | 端点与内核对象抽象 | Section 对象 + 各进程地址空间中的视图（View） |
-| 权限域 | SD/DACL + 完整性级别；跨会话需 `Global\` 与特权；AppContainer 需显式 ACL 授予其派生 SID |
+| 权限域 | SD/DACL + 完整性级别；跨会话可用 `Global\`（创建全局 Section/file-mapping、符号链接等对象需 `SeCreateGlobalPrivilege`，打开/映射仍受对象 DACL 限制）；AppContainer 需显式 ACL 授予其派生 SID |
 | 权限检查点 | `OpenFileMapping` 时的 `SeAccessCheck`；`MapViewOfFile` 的页保护（`PAGE_READWRITE`/`PAGE_READONLY`/`PAGE_WRITECOPY`） |
 | 内核对象与数据结构 | Section 对象、原型 PTE、物理页（或文件段）、控制区域（Control Area） |
 | 拷贝路径 | 0 次拷贝：映射后双方直接读写同一物理页；这是相对管道/RPC 的核心优势 |
@@ -123,7 +123,7 @@ Windows 的 IPC 不是一张平铺的机制清单，而是一座四层栈：L0 �
 | 数据类型与边界 | 面向消息：写入即一条消息，读取按消息；域广播消息 ≤ 400 字节（跨机 ≤ 424 字节），单点消息上限由创建时指定的最大消息大小决定 |
 | 生命周期 | 本地对象：所有句柄关闭即删除 mailslot 及其内容；不可创建远程 mailslot，只能写 |
 | 实际应用 | 官方明示：发送/接收短消息、域内广播；官方文档同时建议改用命名管道或 Winsock[5] |
-| 内核对象抽象 | 内存中的「虚拟文件」，以标准文件函数访问 |
+| 伪文件与队列抽象 | Mailslot 伪文件（由 mailslot 文件系统实现，以文件句柄/File 对象访问）+ 内存消息队列 |
 | 权限域 | 命名对象 SD/DACL；远程路径受 SMB 会话与共享访问控制约束 |
 | 拷贝路径 | 本地：写入 → 内核缓冲 → 读取，2 次拷贝；远程：SMB_COM_TRANSACTION 封装为 NetBIOS 数据报，经由 SMB1/CIFS 浏览器协议路径 |
 | 阻塞唤醒点 | `ReadFile` 在无消息时阻塞，可带超时 |
@@ -139,7 +139,7 @@ Windows 的 IPC 不是一张平铺的机制清单，而是一座四层栈：L0 �
 | 单向/双工 | 单向；双工需两条 | 单向或全双工 |
 | 命名发现 | 无名，靠句柄继承 | `\\.\pipe\`<name>；实例共享名称，各自独立缓冲与句柄 |
 | 消息边界 | 字节流 | 字节流或消息模式（`PIPE_TYPE_MESSAGE`） |
-| 网络 | 不可跨网络、不可用于无关进程 | 可跨网络（SMB）；仅本地用应拒绝 `NT AUTHORITY\NETWORK` 或改用本地 RPC |
+| 网络 | 不可跨网络、不可用于无关进程 | 可跨网络（SMB）；仅本地用应拒绝 `NT AUTHORITY\NETWORK`[29] 或改用本地 RPC |
 | 生命周期 | 两端句柄关闭即回收 | 服务端创建实例、客户端连接；实例数上限，服务端循环 `ConnectNamedPipe` |
 | 身份/模拟 | 无 | 支持客户端模拟（`ImpersonateNamedPipeClient`） |
 | 拷贝路径 | 2 次（用户↔内核缓冲） | 同左；远程经 SMB 重定向器再走网络栈 |
@@ -166,7 +166,7 @@ Windows 的 IPC 不是一张平铺的机制清单，而是一座四层栈：L0 �
 | 内核对象抽象 | ALPC 连接端口（命名、可 ACL）、客户端通信端口、服务端通信端口；消息队列与完成列表 |
 | 权限检查点 | 端口对象 SD/DACL；`RestrictRemoteClients`（GPO：无限制/仅已验证/不经身份验证例外）[10]；安全回调 `RPC_IF_ALLOW_*`；`ncacn_np` 不受该限制约束（向后兼容）[10] |
 | 拷贝路径 | 小消息经端口消息复制（约 1 次用户→内核，再内核→接收方）；大块用段（Section）传递避免复制 |
-| 阻塞唤醒点 | `NtAlpcSendWaitReceivePort` 发送并等待回复；等待新消息；`AlpcUnwait` 取消等待；可关联 IOCP 完成 |
+| 阻塞唤醒点 | 原理层（内部/未公开稳定 ABI，仅 L3 说明，应用应使用 RPC Runtime `ncalrpc`）：`NtAlpcSendWaitReceivePort` 发送并等待回复；等待新消息；`AlpcUnwait` 取消等待；可关联 IOCP 完成 |
 | 故障模式 | 服务端崩溃导致连接中断、超时、版本不匹配（`RPC_S_UNKNOWN_IF`）、权限不足、端点未注册 |
 
 优缺点：强类型 + 版本化 + 鉴权 + 位置透明，是系统级与产品级 IPC 的首选；代价是 IDL 维护、存根部署、错误码面大。实现复杂度高，维护成本中（契约演进需守兼容规则）。可观测性极好（ETW ALPC 类、RPC 内部事件）。身份校验强度高（认证级别、安全回调、ACL），攻击面是未认证匿名调用与接口暴露（应配 `RestrictRemoteClients` 与接口 ACL）。适用：跨进程结构化调用、系统服务接口、需要强契约的场景。
@@ -220,7 +220,7 @@ AppContainer 的三重约束（Windows 8 起）：(1) 独立命名对象命名�
 
 **文件系统**作为 IPC：约定路径 + 文件锁/共享模式 + 目录变更通知（`ReadDirectoryChangesW`）。优点：简单、可审计、可恢复、支持大数据；缺点：延迟高、需要自建原子性与通知、受文件系统与重定向（WOW64、MSIX 虚拟化）影响。可观测性最好。适用：非实时、需持久或需人工可查的交换。
 
-**注册表**作为 IPC：`RegCreateKeyEx`/`RegSetValueEx` + `RegNotifyChangeKeyValue`。官方口径明确：注册表适合存少量配置数据，跨进程共享状态应考虑命名共享内存、命名管道或文件，「注册表没有内建的变更通知机制、只有粗粒度通知」；IPC 主题页直接写明「通常不建议在 IPC 中使用注册表，现有代码仍支持」[20][3]。打包应用受注册表虚拟化影响，写入被重定向到包私有配置单元，这会使跨包可见性与预期不符[3]。身份校验：键的 SD/DACL；攻击面：跨完整性写入、虚拟化导致的可见性错配。
+**注册表**作为 IPC：`RegCreateKeyEx`/`RegSetValueEx` + `RegNotifyChangeKeyValue`。官方口径明确：注册表适合存少量配置数据，跨进程共享状态应考虑命名共享内存、命名管道或文件，「注册表没有内建的变更通知机制、只有粗粒度通知」；IPC 主题页直接写明「通常不建议在 IPC 中使用注册表，现有代码仍支持」[20][3][28]。打包应用受注册表虚拟化影响，写入被重定向到包私有配置单元，这会使跨包可见性与预期不符[3]。身份校验：键的 SD/DACL；攻击面：跨完整性写入、虚拟化导致的可见性错配。
 
 ### 2.12 IOCP 作为完成通知通道
 
@@ -260,22 +260,24 @@ IOCP 本身不是独立的 IPC 传输，而是异步完成的分发机制：句�
 
 四类支持状态：●原生支持 / ◐受限或需额外授权 / ◌已弃用或不再推荐 / ○已移除或不可用。
 
-| 机制 | Win7 / 2008R2 | Win8 / 2012 | Win8.1 / 2012R2 | Win10 / 2016-2019 | Win11 21H2-24H2 / 2022-2025 | Win11 25H2 / 26H1 / 26H2 |
-|---|---|---|---|---|---|---|
-| 剪贴板/WM_COPYDATA | ● | ● | ● | ● | ● | ● |
-| DDE（本地） | ◌ | ◌ | ◌ | ◌ | ◌ | ◌ |
-| Network DDE | ○ | ○[4] | ○ | ○ | ○ | ○ |
-| 文件映射 | ● | ●（AppContainer 隔离起） | ● | ● | ● | ● |
-| Mailslot 本地 | ● | ● | ● | ● | ● | ● |
-| Remote Mailslots | ◐ | ◐ | ◐ | ◐（SMB1 默认禁用） | ◌（25314 起默认禁用）[1] | ◌（Server 2025 页：已弃用）[22] |
-| 匿名/命名管道 | ● | ● | ● | ● | ● | ● |
-| RPC / ALPC | ● | ● | ● | ● | ● | ● |
-| COM/进程外 COM | ● | ● | ● | ● | ● | ● |
-| 窗口消息 | ● | ● | ● | ● | ● | ● |
-| Winsock 回环 | ● | ●（回环隔离起） | ● | ● | ● | ● |
-| AF_UNIX | ○ | ○ | ○ | ◐（17063 Insider 起）[18] | ● | ● |
-| App Services / AppContainer | ○ | ●（Win8 引入）[2] | ● | ● | ● | ● |
-| 注册表 IPC | ◌ | ◌ | ◌ | ◌ | ◌ | ◌ |
+| 机制 | Win7 / 2008R2 | Win8 / 2012 | Win8.1 / 2012R2 | Win10 / 2016-2019 | Win11 21H2-24H2 / 2022-2025 | Win11 25H2 | Win11 26H1（新设备轴） | Win11 26H2 |
+|---|---|---|---|---|---|---|---|---|
+| 剪贴板/WM_COPYDATA | ● | ● | ● | ● | ● | ● | ● | ● |
+| DDE（本地） | ◌ | ◌ | ◌ | ◌ | ◌ | ◌ | ◌ | ◌ |
+| Network DDE | ○ | ○[4] | ○ | ○ | ○ | ○ | ○ | ○ |
+| 文件映射 | ● | ●（AppContainer 隔离起） | ● | ● | ● | ● | ● | ● |
+| Mailslot 本地 | ● | ● | ● | ● | ● | ● | ● | ● |
+| Remote Mailslots | ◐ | ◐ | ◐ | ◐（SMB1 默认禁用） | ◌（25314 起默认禁用）[1] | ◌（Server 2025 页：已弃用）[22] | ◌（Server 2025 页：已弃用）[22] | ◌（Server 2025 页：已弃用）[22] |
+| 匿名/命名管道 | ● | ● | ● | ● | ● | ● | ● | ● |
+| RPC / ALPC | ● | ● | ● | ● | ● | ● | ● | ● |
+| COM/进程外 COM | ● | ● | ● | ● | ● | ● | ● | ● |
+| 窗口消息 | ● | ● | ● | ● | ● | ● | ● | ● |
+| Winsock 回环 | ● | ●（回环隔离起） | ● | ● | ● | ● | ● | ● |
+| AF_UNIX | ○ | ○ | ○ | ◐（17063 Insider 起）[18] | ● | ● | ● | ● |
+| App Services / AppContainer | ○ | ●（Win8 引入）[2] | ● | ● | ● | ● | ● | ● |
+| 注册表 IPC | ◌ | ◌ | ◌ | ◌ | ◌ | ◌ | ◌ | ◌ |
+
+> 列轴说明：`Win11 25H2` 与 `Win11 26H2` 属于就地更新轴（24H2 → 25H2 → 26H2，共享服务分支、启用包交付）；`Win11 26H1（新设备轴）` 是面向 2026 年初新上市设备的并行轴，不作为 24H2/25H2 现有设备的就地更新。
 
 **版本轴锚点（必须显式说明）**：Windows 11 版本信息页列出现行版本与上市日期——26H2 于 2026-09-29 进入正式发布频道（当前最新 26300.10253，2026-12-11）[24]；26H1 于 2026-02-10 上市（28000.3784），官方明确「26H1 旨在为 2026 年初开始陆续上市的新设备提供支持，并非面向现有设备的功能更新，不作为现有设备上 24H2 或 25H2 的就地更新提供」[24]；25H2 2025-09-30、24H2 2024-10-01（家庭/专业版更新终止）[24]。26H2 与 25H2/24H2 共享服务分支与代码库，以启用包方式交付[25]。因此「版本轴」应画成两条：就地更新轴 24H2 → 25H2 → 26H2，与新设备轴 26H1（并行、不合流）。
 
@@ -329,7 +331,7 @@ IOCP 本身不是独立的 IPC 传输，而是异步完成的分发机制：句�
 
 **安全描述符 / DACL / 完整性级别**：每个可命名对象带安全描述符（Owner、Group、DACL、SACL）。打开时执行访问检查：令牌 → 完整性级别校验（低完整性写入被拒）→ DACL ACE 逐条匹配 → 返回授予访问掩码。命名管道、文件映射、事件/互斥体、RPC 端口、注册表键都走同一检查路径；COM 在其上叠加激活/调用权限与认证级别。
 
-**ALPC 端口对象与消息队列的统一模型**：连接端口（命名、可 ACL）用于接纳连接；每次连接由内核派生客户端通信端口与服务端通信端口；消息在这些端口的消息队列/消息区中流转，等待线程进入内核等待队列，可被完成端口或完成列表唤醒；`NtAlpcSendWaitReceivePort` 把发送与等待合并为一次系统调用。ETW 可见发送、接收、等待回复、等待新消息、停止等待五类事件[8]。
+**ALPC 端口对象与消息队列的统一模型**：连接端口（命名、可 ACL）用于接纳连接；每次连接由内核派生客户端通信端口与服务端通信端口；消息在这些端口的消息队列/消息区中流转，等待线程进入内核等待队列，可被完成端口或完成列表唤醒；`NtAlpcSendWaitReceivePort`（内部/未公开稳定 ABI，仅作 L3 原理说明；应用应使用 RPC Runtime `ncalrpc`）把发送与等待合并为一次系统调用。ETW 可见发送、接收、等待回复、等待新消息、停止等待五类事件[8]。
 
 （正文正文示意已并入本档「图组」对应编号图，遵守 11.1 图与文字条目一一绑定、11.4 跨语法不重号。）
 
@@ -377,7 +379,7 @@ IOCP 本身不是独立的 IPC 传输，而是异步完成的分发机制：句�
 [6] https://learn.microsoft.com/en-us/windows/win32/ipc/interprocess-communications （S 级，已命中，2026-12-10 修订）
 > “DDE is not as efficient as newer technologies. However, you can still use DDE if other IPC mechanisms are not suitable...” 支撑：DDE 效率与适用边界、剪贴板/DDE/文件映射/管道/RPC/Winsock 总览。
 
-[7] https://learn.microsoft.com/%20%20windows/win32/dataxchg/wm-copydata （S 级，已命中）
+[7] https://learn.microsoft.com/en-us/windows/win32/dataxchg/wm-copydata （S 级，已命中）
 > “接收應用程式不應釋放 lParam 引用的記憶體。” 支撑：WM_COPYDATA 生命周期约束。
 
 [8] https://learn.microsoft.com/zh-cn/Windows/Win32/etw/alpc （S 级，已命中）
@@ -386,7 +388,7 @@ IOCP 本身不是独立的 IPC 传输，而是异步完成的分发机制：句�
 [9] https://learn.microsoft.com/zh-cn/Windows/Win32/midl/ncalrpc （S 级，已命中）
 > “ncalrpc 关键字将本地进程间通信标识为终结点的协议系列。” 支撑：ncalrpc 协议序列语义与端口名约束。
 
-[10] https://www.docs.microsoft.com/windows-server/security/rpc-interface-restrict （S 级，已命中）
+[10] https://learn.microsoft.com/en-us/windows-server/security/rpc-interface-restrict （S 级，已命中）
 > “使用命名管道协议序列 (ncacn_np) 的 RPC 客户端不受本部分中讨论的所有限制影响。” 支撑：RestrictRemoteClients 与命名管道豁免。
 
 [11] https://msdn.microsoft.com/ZH-CN/LIBRary/aa378665.aspx （S 级，已命中）
@@ -431,7 +433,7 @@ IOCP 本身不是独立的 IPC 传输，而是异步完成的分发机制：句�
 [24] https://learn.microsoft.com/zh-cn/windows/release-health/windows11-release-information?culture=zh-cn&country=cn （S 级，已命中，2026-12-11 修订）
 > “Windows 11 版本 26H1 旨在为从 2026 年初开始陆续上市的新设备提供支持，并非面向现有设备的功能更新。此版本不作为现有设备上 24H2 或 25H2 的就地更新提供。” 支撑：版本轴与 26H2=2026-09-29。
 
-[25] https://blogs.windows.com/windowsexperience/2026/09/29/how-to-get-windows-11-2026-update() （A 级，已命中）
+[25] https://blogs.windows.com/windowsexperience/2026/09/29/how-to-get-windows-11-2026-update/ （A 级，已命中）
 > “Windows 11, version 26H2 is delivered as an enablement package for eligible devices running Windows 11, versions 25H2 and 24H2.” 支撑：26H2 交付形态。
 
 [26] https://techcommunity.microsoft.com/t5/excel/excel/m-p/4241884 （B 级，已命中）
@@ -534,7 +536,7 @@ flowchart LR
 
 #### G-W-L1-03｜Mailslots / Remote Mailslots｜语法 `mermaid`｜范式 `结构化`
 
-关键标注要素：内核对象=Mailslot 内核对象与数据报队列；拷贝次数=2 次（远程经 SMB1 事务封装）；阻塞/唤醒点=无送达确认；读端阻塞等待；权限检查点=SMB/NetBIOS 与 ACL（远程槽）；生命周期=服务器句柄关闭时队列销毁
+关键标注要素：内核对象=Mailslot 伪文件（File 对象）+ 内存消息队列；拷贝次数=2 次（远程经 SMB1 事务封装）；阻塞/唤醒点=无送达确认；读端阻塞等待；权限检查点=SMB/NetBIOS 与 ACL（远程槽）；生命周期=服务器句柄关闭时队列销毁
 
 ```mermaid
 flowchart LR
@@ -548,7 +550,7 @@ flowchart LR
   subgraph S2["L2 系统抽象层"]
     NM["命名与发现：\.\mailslot\<name> 与域广播名"]
     CK["权限检查点：SMB/NetBIOS 与 ACL（远程槽）"]
-    KO["内核对象：Mailslot 内核对象与数据报队列"]
+    KO["内核对象：Mailslot 伪文件（File 对象）+ 内存消息队列"]
   end
   subgraph S3["L3 内核实现层"]
     Q["队列/缓冲：定长数据报（域广播 ≤400B）"]
@@ -598,7 +600,7 @@ flowchart LR
 
 #### G-W-L1-05｜MSRPC / LRPC / LPC / ALPC｜语法 `mermaid`｜范式 `结构化`
 
-关键标注要素：内核对象=ALPC 连接端口与通信端口对象；拷贝次数=2 次；大块走 Section 视图 0 次；阻塞/唤醒点=NtAlpcSendWaitReceivePort 合并发送等待；权限检查点=端口 ACL、RPC 认证级别与安全回调；生命周期=端口与连接对象引用计数回收
+关键标注要素：内核对象=ALPC 连接端口与通信端口对象；拷贝次数=2 次；大块走 Section 视图 0 次；阻塞/唤醒点=NtAlpcSendWaitReceivePort 合并发送等待（内部/未公开稳定 ABI，仅 L3 原理说明，应用应使用 RPC Runtime `ncalrpc`）；权限检查点=端口 ACL、RPC 认证级别与安全回调；生命周期=端口与连接对象引用计数回收
 
 ```mermaid
 flowchart LR
@@ -616,7 +618,7 @@ flowchart LR
   end
   subgraph S3["L3 内核实现层"]
     Q["队列/缓冲：消息队列 / 消息区 / Section 视图"]
-    WK["阻塞/唤醒点：NtAlpcSendWaitReceivePort 合并发送等待"]
+    WK["阻塞/唤醒点：NtAlpcSendWaitReceivePort 合并发送等待（内部/未公开稳定 ABI，仅 L3 原理说明；应用使用 ncalrpc）"]
     LF["生命周期：端口与连接对象引用计数回收"]
   end
   SC --> A --> NM --> CK --> KO --> Q
@@ -826,7 +828,7 @@ flowchart LR
 
 > 离 Mermaid 决策登记：Mermaid 仅有节点→边，无原生 cluster/rank/record/compound 严格层次与槽位；按 11.3 第 1 行切 Graphviz DOT
 
-关键标注要素：内核对象=Mailslot 内核对象/服务器句柄；拷贝次数=2 次（写入经内核拷贝）；阻塞/唤醒点=读端阻塞等待数据报；权限检查点=Mailslot 名与 SMB/NetBIOS 权限域；生命周期=服务器句柄关闭即销毁
+关键标注要素：内核对象=Mailslot 伪文件（File 对象）/服务器句柄 + 内存消息队列；拷贝次数=2 次（写入经内核拷贝）；阻塞/唤醒点=读端阻塞等待数据报；权限检查点=Mailslot 名与 SMB/NetBIOS 权限域；生命周期=服务器句柄关闭即销毁
 
 ```dot
 digraph G_W_L2_01 {
@@ -835,7 +837,7 @@ digraph G_W_L2_01 {
   subgraph cluster_perm {
     label="权限域/命名空间：Mailslot 名与 SMB/NetBIOS 权限域"; style=dashed; color="#c33";
     subgraph cluster_q {
-      label="内核对象：Mailslot 内核对象/服务器句柄"; style=rounded; color="#36c";
+      label="内核对象：Mailslot 伪文件（File 对象）/服务器句柄 + 内存消息队列"; style=rounded; color="#36c";
       node [shape=record,fontname="WenQuanYi Micro Hei"];
     q0 [label="{槽位0|优先级层 0|msg#1|状态:待读}"];
     q1 [label="{槽位1|优先级层 0|msg#2|状态:待读}"];
@@ -935,7 +937,7 @@ stateDiagram-v2
 
 > 离 Mermaid 决策登记：内核对象与通信端口的严格层次需用 cluster/rank 表达；按 11.3 第 5 行切 Graphviz
 
-关键标注要素：内核对象=ALPC 连接/通信端口与消息队列；拷贝次数=2 次（Section 视图 0 次）；阻塞/唤醒点=NtAlpcSendWaitReceivePort 等待队列；权限检查点=连接端口 ACL；生命周期=端口引用计数
+关键标注要素：内核对象=ALPC 连接/通信端口与消息队列；拷贝次数=2 次（Section 视图 0 次）；阻塞/唤醒点=NtAlpcSendWaitReceivePort 等待队列（内部/未公开稳定 ABI，仅 L3 原理说明，应用应使用 RPC Runtime `ncalrpc`）；权限检查点=连接端口 ACL；生命周期=端口引用计数
 
 ```dot
 digraph G_W_L3_02 {
@@ -950,7 +952,7 @@ digraph G_W_L3_02 {
     cc [label="{客户端通信端口|消息队列/消息区|等待队列}"];
     sec [label="{Section 视图(大块)|共享映射 0 次拷贝}"];
   }
-  subgraph cluster_etw { label="阻塞/唤醒点：NtAlpcSendWaitReceivePort + IOCP/完成列表"; style=dotted;
+  subgraph cluster_etw { label="阻塞/唤醒点：NtAlpcSendWaitReceivePort（内部/未公开稳定 ABI，仅 L3 原理说明）+ IOCP/完成列表"; style=dotted;
     wq [shape=box,style=filled,fillcolor="#e6f0ff",label="等待回复/等待新消息/停止等待(ETW 五类事件)"];
     life [shape=box,style=filled,fillcolor="#e9f7e9",label="生命周期：端口引用计数归零回收"];
   }
@@ -1043,19 +1045,19 @@ flowchart TB
 |---|---|---|---|---|---|---|
 | G-W-L1-01 | L1 主流程图 | 剪贴板 / WM_COPYDATA / DDE | mermaid | — | 结构化 | 内核对象=剪贴板全局区 / 窗口消息队列；拷贝次数=2 次（用户→内核→用户）；阻塞/唤醒点=SendMessage 阻塞与消息泵唤醒；权限检查点=窗口站/桌面与 UIPI 消息过滤；生命周期=随进程/会话，显式清空或关闭 |
 | G-W-L1-02 | L1 主流程图 | 文件映射 Section | mermaid | — | 结构化 | 内核对象=Section 对象 + 共享物理页；拷贝次数=0 次数据拷贝（缺页与映射成本另计）；阻塞/唤醒点=无内置阻塞，需另配事件/互斥体；权限检查点=创建时 DACL 与完整性级别；生命周期=handle 引用计数归零回收 |
-| G-W-L1-03 | L1 主流程图 | Mailslots / Remote Mailslots | mermaid | — | 结构化 | 内核对象=Mailslot 内核对象与数据报队列；拷贝次数=2 次（远程经 SMB1 事务封装）；阻塞/唤醒点=无送达确认；读端阻塞等待；权限检查点=SMB/NetBIOS 与 ACL（远程槽）；生命周期=服务器句柄关闭时队列销毁 |
+| G-W-L1-03 | L1 主流程图 | Mailslots / Remote Mailslots | mermaid | — | 结构化 | 内核对象=Mailslot 伪文件（File 对象）+ 内存消息队列；拷贝次数=2 次（远程经 SMB1 事务封装）；阻塞/唤醒点=无送达确认；读端阻塞等待；权限检查点=SMB/NetBIOS 与 ACL（远程槽）；生命周期=服务器句柄关闭时队列销毁 |
 | G-W-L1-04 | L1 主流程图 | 匿名 / 命名管道 | mermaid | — | 结构化 | 内核对象=管道文件系统对象与实例缓冲；拷贝次数=2 次（用户↔内核）；阻塞/唤醒点=读/写满时进入等待队列；权限检查点=CreateNamedPipe 的 DACL/模拟级别；生命周期=所有实例句柄关闭后回收 |
-| G-W-L1-05 | L1 主流程图 | MSRPC / LRPC / LPC / ALPC | mermaid | — | 结构化 | 内核对象=ALPC 连接端口与通信端口对象；拷贝次数=2 次；大块走 Section 视图 0 次；阻塞/唤醒点=NtAlpcSendWaitReceivePort 合并发送等待；权限检查点=端口 ACL、RPC 认证级别与安全回调；生命周期=端口与连接对象引用计数回收 |
+| G-W-L1-05 | L1 主流程图 | MSRPC / LRPC / LPC / ALPC | mermaid | — | 结构化 | 内核对象=ALPC 连接端口与通信端口对象；拷贝次数=2 次；大块走 Section 视图 0 次；阻塞/唤醒点=NtAlpcSendWaitReceivePort 合并发送等待（内部/未公开稳定 ABI，仅 L3 原理说明，应用应使用 RPC Runtime `ncalrpc`）；权限检查点=端口 ACL、RPC 认证级别与安全回调；生命周期=端口与连接对象引用计数回收 |
 | G-W-L1-06 | L1 主流程图 | COM / DCOM / 进程外 COM | mermaid | — | 结构化 | 内核对象=COM 对象与 RPC 通道（本机 LRPC/ALPC）；拷贝次数=2 次（本机经 RPC 通道）；阻塞/唤醒点=同步调用等待回复、异步回调唤醒；权限检查点=启动/访问 ACL 与认证级别；生命周期=AddRef/Release 引用计数与宿主托管 |
 | G-W-L1-07 | L1 主流程图 | 窗口消息与会话隔离 | mermaid | — | 结构化 | 内核对象=线程消息队列与窗口对象；拷贝次数=2 次（WM_COPYDATA 另含内存拷贝）；阻塞/唤醒点=消息泵阻塞等待队列非空；权限检查点=UIPI 完整性级别与会话隔离；生命周期=随窗口/线程销毁 |
 | G-W-L1-08 | L1 主流程图 | Winsock / AF_UNIX / 回环 | mermaid | — | 结构化 | 内核对象=socket 对象与接收/发送队列；拷贝次数=2 次（用户↔内核）；阻塞/唤醒点=阻塞 recv / IOCP 完成唤醒；权限检查点=回环隔离策略与 AppContainer 能力；生命周期=套接字关闭后引用计数回收 |
 | G-W-L1-09 | L1 主流程图 | App Services / AppContainer | mermaid | — | 结构化 | 内核对象=ValueSet 属性包与连接对象；拷贝次数=2 次（序列化后经内核通道）；阻塞/唤醒点=连接建立与请求响应等待；权限检查点=包标识、能力 SID 与独立命名对象命名空间；生命周期=连接关闭或宿主回收 |
 | G-W-L1-10 | L1 主流程图 | 文件系统 / 注册表交换 | mermaid | — | 结构化 | 内核对象=文件对象 / 注册表键与缓存；拷贝次数=2 次（经缓存/落盘）；阻塞/唤醒点=RegNotifyChangeKeyValue 粗粒度通知；权限检查点=文件 DACL、键 DACL 与虚拟化视图；生命周期=文件/键持久，需显式删除 |
 | G-W-L1-11 | L1 主流程图 | IOCP 完成通知 | mermaid | — | 结构化 | 内核对象=完成端口队列与关联句柄；拷贝次数=2 次（重叠 I/O 数据）；阻塞/唤醒点=线程在队列上阻塞并被唤醒；权限检查点=句柄打开时访问掩码；生命周期=关闭完成端口与所有关联句柄后回收 |
-| G-W-L2-01 | L2 消息队列图 | Mailslot 数据报队列 | dot | Mermaid 仅有节点→边，无原生 cluster/rank/record/compound 严格层次与槽位；按 11.3 第 1 行切 Graphviz DOT | 结构化 | 内核对象=Mailslot 内核对象/服务器句柄；拷贝次数=2 次（写入经内核拷贝）；阻塞/唤醒点=读端阻塞等待数据报；权限检查点=Mailslot 名与 SMB/NetBIOS 权限域；生命周期=服务器句柄关闭即销毁 |
+| G-W-L2-01 | L2 消息队列图 | Mailslot 数据报队列 | dot | Mermaid 仅有节点→边，无原生 cluster/rank/record/compound 严格层次与槽位；按 11.3 第 1 行切 Graphviz DOT | 结构化 | 内核对象=Mailslot 伪文件（File 对象）/服务器句柄 + 内存消息队列；拷贝次数=2 次（写入经内核拷贝）；阻塞/唤醒点=读端阻塞等待数据报；权限检查点=Mailslot 名与 SMB/NetBIOS 权限域；生命周期=服务器句柄关闭即销毁 |
 | G-W-L2-02 | L2 消息队列图 | ALPC 端口消息队列 | dot | Mermaid 仅有节点→边，无原生 cluster/rank/record/compound 严格层次与槽位；按 11.3 第 1 行切 Graphviz DOT | 结构化 | 内核对象=ALPC 连接端口/通信端口；拷贝次数=2 次；大块 Section 视图 0 次；阻塞/唤醒点=等待回复/等待新消息被唤醒；权限检查点=端口 ACL + RPC 认证级别；生命周期=端口引用计数归零回收 |
 | G-W-L3-01 | L3 内核层 | NT 对象管理器/句柄表/命名目录 | mermaid | — | 结构化 | 对象管理器目录树与句柄表；拷贝次数=0（句柄复制）；权限检查点=SeAccessCheck+完整性级别；生命周期=引用计数归零；阻塞/唤醒点=无（命名解析同步） |
-| G-W-L3-02 | L3 内核层 | ALPC 端口对象与消息队列 | dot | 内核对象与通信端口的严格层次需用 cluster/rank 表达；按 11.3 第 5 行切 Graphviz | 结构化 | 内核对象=ALPC 连接/通信端口与消息队列；拷贝次数=2 次（Section 视图 0 次）；阻塞/唤醒点=NtAlpcSendWaitReceivePort 等待队列；权限检查点=连接端口 ACL；生命周期=端口引用计数 |
+| G-W-L3-02 | L3 内核层 | ALPC 端口对象与消息队列 | dot | 内核对象与通信端口的严格层次需用 cluster/rank 表达；按 11.3 第 5 行切 Graphviz | 结构化 | 内核对象=ALPC 连接/通信端口与消息队列；拷贝次数=2 次（Section 视图 0 次）；阻塞/唤醒点=NtAlpcSendWaitReceivePort 等待队列（内部/未公开稳定 ABI，仅 L3 原理说明，应用应使用 RPC Runtime `ncalrpc`）；权限检查点=连接端口 ACL；生命周期=端口引用计数 |
 | G-W-L3-03 | L3 内核层 | Section 共享映射与拷贝路径 | mermaid | — | 结构化 |  |
 | G-W-L3-04 | L3 内核层 | 安全描述符/DACL/IL 检查路径 | dot | 权限检查点与对象层次需 cluster 严格表达；按 11.3 第 5 行切 Graphviz | 结构化 | 内核对象=安全描述符与令牌；拷贝次数=0；阻塞/唤醒点=无；权限检查点=完整性级别→DACL ACE→授予访问掩码；生命周期=随对象 |
 | G-W-NAV-01 | 导航图 | Windows IPC 机制分层总览 | mermaid | — | 结构化 | 导航：分层模型 5 要素标注位置 |
