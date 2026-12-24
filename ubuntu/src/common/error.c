@@ -16,9 +16,11 @@ const char *ipc_format_errno(int err)
         snprintf(buf, sizeof(buf), "unknown errno %d", err);
         return buf;
     }
-    static _Thread_local char out[320];
-    snprintf(out, sizeof(out), "%d (%s)", err, msg);
-    return out;
+    static _Thread_local char out[2][320];
+    static _Thread_local int slot = 0;
+    slot ^= 1;
+    snprintf(out[slot], sizeof(out[slot]), "%d (%s)", err, msg);
+    return out[slot];
 }
 
 const char *ipc_last_error_string(void)
