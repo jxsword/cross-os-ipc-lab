@@ -207,5 +207,35 @@
 - 窗口消息（消息窗口 + WM_COPYDATA + 窗口发现）、剪贴板（opt-in）、DDEML（服务端/客户端事务）在交互式桌面可用并双进程验证通过；UI 测试 `RUN_SERIAL` 串行。
 - 记录的环境事实：WM_COPYDATA 跨进程返回值仅 TRUE/FALSE；DDEML 服务注册传播需要短暂重试；`DdeInitializeW` 回调须按 CALLBACK 约定声明。
 
+## 7. Phase 6 实测结果：RPC 扩展与进程外 COM（M13、M14）
+
+结果日期：2026-12-25。`test_rpc_ncalrpc`（扩展调用通过；ncacn_np/ncacn_ip_tcp 按 P2 规则 SKIP）、`test_com_out_of_proc`（注册与服务器侧验证通过；跨进程激活 SKIP）在 Debug + Release + Ninja 下无 FAIL。
+
+### 7.1 M13 MSRPC 扩展（`test_rpc_ncalrpc`）
+
+| 子项 | 实测结果 |
+|---|---|
+| `ncalrpc` 核心 | `RpcAdd(19,23)=42` 双进程通过（含 Phase 1 验证） |
+| 字符串参数 | `RpcEchoString(L"中文-RPC-回显")` 回显一致；`[out, string]` 存根经 `MIDL_user_allocate` 分配、客户端 `MIDL_user_free` 释放 |
+| 数组参数 | `RpcSumArray({1..5}, 5)=15` 双进程通过（`size_is` 封送） |
+| `ncacn_np` 扩展 | 尝试 `\\.\pipe\<唯一名>` 端点；绑定/调用在本环境未完成，按 P2 规则 SKIP 并记录 |
+| `ncacn_ip_tcp` 扩展 | 尝试 `127.0.0.1[<系统端口>]` 端点；本环境未完成，按 P2 规则 SKIP 并记录（未添加防火墙规则） |
+
+### 7.2 M14 进程外 COM LocalServer（`test_com_out_of_proc`）
+
+| 子项 | 实测结果 |
+|---|---|
+| MIDL 代理/存根 | `ipc_lab_com.idl`（`IIPCLabCom` + coclass）在纯 C17 下生成并编译 `ipc_lab_com_proxy.dll`（导出 `DllGetClassObject` 等，`oleaut32`/`rpcrt4`/`uuid` 链接） |
+| HKCU 注册 | `HKCU\Software\Classes\CLSID\{9C0D1E2F-…}\LocalServer32` = `"<exe>" --com-autostart <stop-event>`；`Interface\{IID}\ProxyStubClsid32` → 专用 PS CLSID；`CLSID\{PS}\InprocServer32` = 代理 DLL 路径；测试结束 `RegDeleteTreeW` 全部清理 |
+| 服务端类对象 | 子进程 `CoInitializeEx(STA)` + `CoRegisterClassObject(CLSCTX_SERVER, REGCLS_MULTIPLEUSE)` 实测 hr=0（SUCCEEDED）；IClassFactory/IUnknown 引用计数 vtable 实现 |
+| 客户端激活 | `CoCreateInstance(CLSCTX_SERVER)` 在本环境返回 `CLASS_E_NO_SERVER`（0x80080005；`CoGetClassObject` 同样失败），多次变体（CLSCTX 组合、REGCLS_SINGLEUSE/MULTIPLEUSE、STA/MTA 客户端）均未激活；按实测记录并以 SKIP 呈现，不伪造通过 |
+| 结论 | 服务端注册、HKCU 注册、代理/存根 DLL 均验证通过；COM 的跨进程 LocalServer 激活在此环境（per-user HKCU 注册 + 同用户非提升会话）未能完成，登记为环境限制与待验证项 |
+
+### 7.3 Phase 6 结论
+
+- `ncalrpc` 的字符串/数组参数封送双进程验证通过；其他本机协议序列按 P2 探针规则记录为 SKIP。
+- COM LocalServer 的可测部分（MIDL 代理/存根、HKCU 注册、服务端类对象注册与 IClassFactory）全部验证；跨进程激活受环境限制 SKIP 并记录 HRESULT。
+
+
 
 

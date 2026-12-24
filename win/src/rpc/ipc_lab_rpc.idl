@@ -7,4 +7,9 @@ interface ipc_lab_rpc
 {
     int RpcAdd([in] int a, [in] int b);
     void RpcShutdown(void);
-}
+    long RpcEchoString([in, string] wchar_t *text,
+                       [out, string] wchar_t **out_text);
+    long RpcSumArray([in] long count,
+                     [in, size_is(count)] const long *values,
+                     [out] long *sum);
+};

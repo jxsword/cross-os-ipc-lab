@@ -28,8 +28,8 @@ target_link_libraries(ipc_rpc PUBLIC ipc_common ipc_rpc_stubs rpcrt4)
 ipc_lab_apply_c_flags(ipc_rpc)
 
 ipc_lab_add_test(test_rpc_ncalrpc
-  TIMEOUT 60
+  TIMEOUT 90
   LABELS "ipc;cross-process"
   SOURCES tests/test_rpc_ncalrpc.c
-  LIBS ipc_rpc
+  LIBS ipc_rpc ws2_32
 )

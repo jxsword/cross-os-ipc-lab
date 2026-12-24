@@ -37,19 +37,66 @@ void srv_RpcShutdown(void)
     }
 }
 
-int ipc_rpc_server_run(const wchar_t *endpoint)
+/* [out, string] payload: the stub allocates with MIDL_user_allocate; the
+ * client frees with MIDL_user_free. */
+long srv_RpcEchoString(wchar_t *text, wchar_t **out_text)
+{
+    size_t len = 0;
+
+    if (text != NULL) {
+        while (text[len] != L'\0') {
+            len++;
+        }
+        len++;
+    }
+    *out_text = (wchar_t *)MIDL_user_allocate(len * sizeof(wchar_t));
+    if (*out_text != NULL) {
+        if (text != NULL) {
+            memcpy(*out_text, text, len * sizeof(wchar_t));
+        } else {
+            (*out_text)[0] = L'\0';
+        }
+    }
+    return 0;
+}
+
+long srv_RpcSumArray(long count, const long *values, long *sum)
+{
+    long i;
+    long total = 0;
+
+    if (sum != NULL) {
+        *sum = 0;
+    }
+    if (values == NULL || count <= 0) {
+        if (sum != NULL) {
+            *sum = 0;
+        }
+        return 0;
+    }
+    for (i = 0; i < count; i++) {
+        total += values[i];
+    }
+    if (sum != NULL) {
+        *sum = total;
+    }
+    return 0;
+}
+
+int ipc_rpc_server_run(const wchar_t *endpoint, const wchar_t *protseq)
 {
     RPC_STATUS st;
+    const wchar_t *seq = (protseq != NULL) ? protseq : L"ncalrpc";
 
     if (endpoint == NULL || endpoint[0] == L'\0') {
         ipc_out("rpc server: empty endpoint\n");
         return 1;
     }
-    st = RpcServerUseProtseqEpW((RPC_WSTR)L"ncalrpc", RPC_C_PROTSEQ_MAX_REQS_DEFAULT,
+    st = RpcServerUseProtseqEpW((RPC_WSTR)seq, RPC_C_PROTSEQ_MAX_REQS_DEFAULT,
                                 (RPC_WSTR)endpoint, NULL);
     if (st != RPC_S_OK) {
-        ipc_out("rpc server: RpcServerUseProtseqEpW failed: %lu (%ls)\n", (unsigned long)st,
-                ipc_format_rpc((unsigned)st));
+        ipc_out("rpc server: RpcServerUseProtseqEpW(%ls) failed: %lu (%ls)\n",
+                seq, (unsigned long)st, ipc_format_rpc((unsigned)st));
         return (int)st;
     }
     st = RpcServerRegisterIf(srv_ipc_lab_rpc_v1_0_s_ifspec, NULL, NULL);

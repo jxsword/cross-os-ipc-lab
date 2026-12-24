@@ -94,6 +94,11 @@ include(cmake/sockets.cmake)
 include(cmake/ui.cmake)
 
 # ---------------------------------------------------------------------------
+# Phase 6: RPC (M13) and out-of-proc COM LocalServer (M14)
+# ---------------------------------------------------------------------------
+include(cmake/com.cmake)
+
+# ---------------------------------------------------------------------------
 # Phase 1 toolchain / API feasibility spike
 # ---------------------------------------------------------------------------
 ipc_lab_add_test(test_toolchain_spike
