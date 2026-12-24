@@ -1,6 +1,6 @@
 # Windows 系统 IPC 实现研究 — 实施规划
 
-- 状态：v1.0（用户已审核确认全部推荐决策；等待【正式开发】指令后启动编码）
+- 状态：v1.0.1（复审修订；无新增待决策项；等待【正式开发】指令后启动编码）
 - 分支：`win`
 - 开发目录：`win/`
 - 计划落盘日期：2026-12-25
@@ -9,6 +9,7 @@
 > 版本记录：
 > - v0.2：补充“账户属于本地管理员组、可手动确认 UAC 提权”的环境事实；新增管理员权限需求分级、提权专项测试设计（`test_elevated`，单次 UAC）与文档审核项 D8（`Global\` 权限按对象类型区分）。
 > - v1.0：用户确认所有决策项均采纳推荐，详见第 12 节“已确认决策记录”；本文件转为实施基线，不再有待确认项。
+> - v1.0.1（复审）：明确每个机制独立测试 exe（自启动 `--child` 双进程）+ 单一 `ipc_demo.exe` 演示；统一 D1–D8 文档修正为正式开发首个独立文档 commit；明确 `test_elevated` 固定注册到 CTest；复审结论：无待决策的阻断项。
 
 > 本文件只描述工程规划、验证矩阵、阶段划分与已确认决策；当前提交仅包含分支创建和本计划文件，不包含 CMake、源码、测试代码或对原调研文档的修改。
 
@@ -294,11 +295,12 @@ win/
   RESULTS.md                    # 开发完成后输出：实测结果与 Windows 26H2 适用结论
 ```
 
-> 说明：`tests/` 中每个可执行文件内部复用 `test.c` 的断言/跳过机制，同时以 `--child <role>` 支持双进程测试，不引入 Python/C++ 测试框架。
+> 说明：`tests/` 下每个 `test_*.c` 编译为一个独立测试 exe（`test_elevated.c` 为提权专项），复用 `test.c` 的断言/跳过机制，同时以 `--child <role>` 自启动支持双进程测试，不引入 Python/C++ 测试框架；`apps/ipc_demo.c` 编为单一 `ipc_demo.exe` 角色化演示，不要求每模块独立 demo exe。
 
 ### 6.2 构建与语言规则
 
 - CMake 顶层只声明 `project(cross_os_ipc_lab_win LANGUAGES C)`；严禁 `enable_language(CXX)`。
+- 目标组织：每个机制一个静态库 + 一个独立测试 exe（如 `test_sync_objects.exe`、`test_named_pipe.exe`、`test_rpc_ncalrpc.exe`），各自注册为 CTest 测试；同一测试 exe 通过 `--child <role>` 自启动完成双进程场景。`apps/ipc_demo.c` 仅编为一个统一的 `ipc_demo.exe`（按 `--mechanism` 选择子机制），与测试共享机制静态库。
 - `CMAKE_C_STANDARD 17`、`CMAKE_C_STANDARD_REQUIRED ON`、`CMAKE_C_EXTENSIONS OFF`；MSVC 目标使用 `/std:c17`。
 - 所有源文件 UTF-8（`.editorconfig` 要求 LF/UTF-8）；`/utf-8` 确保中文注释和错误消息编码一致；项目内输出采用宽字符 API 与 `WideCharToMultiByte`/`WriteConsoleW` 封装，避免控制台代码页乱码。
 - 编译器警告：`/W4`；对未使用参数用 `(void)param` 或规范化的宏处理；不全局 `/WX`，但对新代码逐步清零警告。可选在 Release 构建启用 `/analyze` 作为报告项，不作为默认阻塞。
@@ -360,13 +362,13 @@ win/
 - Worker 执行范围（严格限定）：验证提升令牌与特权状态 → `Global\` 命名 file-mapping 创建/打开/关闭/清理 → 命名管道双进程中调用 `ImpersonateNamedPipeClient`、读取模拟令牌的 `TokenUser` 与当前客户端用户 SID 对照、调用 `RevertToSelf` → 若非提升下 `CreateAppContainerProfile` 返回 `E_ACCESSDENIED`，提权后重试创建/删除临时 profile。全局 symbolic link 仅作文档说明，不进入 Worker 自动测试；不安装服务、不写 `HKLM`、不改防火墙/系统策略。
 - 超时与防挂死：worker 只运行非交互、有界等待的子测试并自行创建 Job Object 管理子进程；父进程有等待超时与结果文件哨兵检查，worker 内同样有 watchdog/超时退出，确保取消或超时不会留下提升的后台进程。
 - 结果透传：worker 将结构化结果写入结果文件（`PASS/FAIL/SKIP` + 错误码）并以退出码反映结果；父进程等待结束后读取日志、输出摘要，并将 worker 退出码（失败为 1，全跳过为 77）回传给 CTest。
-- 运行命令：`$env:IPC_LAB_ALLOW_ELEVATION='1'; ctest --test-dir build/win -C Debug -L elevated --output-on-failure`。默认全量 CTest 若包含 `test_elevated` 且未设置开关，则只显示 SKIP，不弹 UAC。
+- 运行命令：`$env:IPC_LAB_ALLOW_ELEVATION='1'; ctest --test-dir build/win -C Debug -L elevated --output-on-failure`。`test_elevated` 固定注册到 CTest（标签 `elevated`），但默认未设置开关时只显示 SKIP，不弹 UAC。
 
 ---
 
 ## 8. 分阶段实施计划
 
-> 当前阶段（v1.0）已完成规划与分支创建，等待【正式开发】指令。以下阶段全部在收到用户【正式开发】指令后执行。每个阶段末尾提交一次 Git commit，提交信息使用 `feat(win): ...` / `test(win): ...` / `docs(win): ...` 风格；不修改 `main`、`ubuntu/`、`macos/`，`docs/` 原文件只在正式开发后按已确认的 D1–D8 以独立文档 commit 修改。
+> 当前阶段（v1.0.1）已完成规划与分支创建，等待【正式开发】指令。以下阶段全部在收到用户【正式开发】指令后执行。每个阶段末尾提交一次 Git commit，提交信息使用 `feat(win): ...` / `test(win): ...` / `docs(win): ...` 风格；不修改 `main`、`ubuntu/`、`macos/`，`docs/` 原文件只在正式开发后按已确认的 D1–D8 以独立文档 commit 修改。
 
 ### Phase 0：规划与环境核验（已完成）
 
@@ -382,6 +384,7 @@ win/
 ### Phase 1：构建骨架 + 工具链/API 可行性闸门
 
 交付：
+0. 文档首项（独立 commit）：按第 3.2 节 D1–D8 修订 `docs/Windows-IPC机制调研.md`（修改前再次复核官方页面），不混入代码提交。
 1. `win/CMakeLists.txt`、`CMakePresets.json`、`cmake/compiler_checks.cmake`、`cmake/midl.cmake`。
 2. `common` 库：`error.c`、`common.c`、`test.c`、`harness.c`、`elevation.c`。
 3. `scripts/check-pure-c.ps1` 与最小 C17 编译测试（验证 `/std:c17`、中文字符串、宽字符 API、`__STDC_VERSION__`）。
@@ -389,7 +392,7 @@ win/
    - MIDL 生成最小 RPC `ncalrpc` 接口并在 MSVC C 下编译、启动、调用、退出。
    - 检查 `CoCreateGuid`、HKCU 注册表读写、窗口创建、Winsock 初始化、`ReadDirectoryChangesW`、令牌提升检测（`TokenElevation`/特权列举）在本机当前非提升进程中的可用性。
    - 检查 `midl.exe` 对 COM 代理/存根的生成物与 C 编译兼容性；记录结论与后续方案。
-   - 校验 `ShellExecuteExW(L"runas")` 提权运行路径的启动/结果文件交接方案（是否在此阶段实际提权由用户手动确认；若不方便可在开发早期单独验证）。
+   - 校验 `ShellExecuteExW(L"runas")` 提权运行的参数/结果文件交接与 `TokenElevation` 检测；Phase 1 不强制实际触发 UAC，实际提权仅在用户运行 `test_elevated` 并确认 UAC 时发生。
 5. 建立 CTest 标签和公共 skip 约定。
 
 **验收/退出门槛**：
@@ -462,7 +465,7 @@ win/
 - `apps/ipc_demo.c` 覆盖各机制的角色化演示；`win/README.md`（构建、运行、CTest 标签、剪贴板安全提示、管理员/UAC 提权操作说明与会话/桌面说明）。
 - `win/RESULTS.md`：环境快照（含令牌提升状态与特权列表）、每机制实测表、非提升与提权结果对照、测试命令与结果、已知限制、与调研文档的对应关系、待验证项。
 - 运行 Debug + Release 全量 CTest（默认非提升，不弹 UAC）并记录 PASS/SKIP/FAIL；在用户确认 UAC 后单独运行一次 `IPC_LAB_ALLOW_ELEVATION=1` 的 `-L elevated` 套件并记录；静态检查纯 C/无第三方依赖；检查无残留（临时目录、命名管道、`Global\` 对象、注册表键、子进程）。
-- 按用户已确认的 D1–D8 修改 `docs/Windows-IPC机制调研.md`（独立文档 commit）。
+- 复核 Phase 1 已完成的 D1–D8 文档修正独立 commit，并在 `win/RESULTS.md` 中登记修改编号与复核日期。
 
 **验收**：第 4.4 节完成定义全部满足；在 `win` 分支提交完整可复现工程；向用户汇报最终结果与所有未闭环风险。
 
@@ -548,7 +551,8 @@ win/
 4. **管理员/UAC 策略**：默认套件保持非提升、不弹 UAC；需要管理员的实验集中在 `test_elevated`，仅在 `IPC_LAB_ALLOW_ELEVATION=1` 时由用户手动确认单次 UAC 后运行。提权范围限定为：`Global\` file-mapping 创建、`ImpersonateNamedPipeClient`（模拟客户端并恢复）、非提升返回 `E_ACCESSDENIED` 时重试 `CreateAppContainerProfile`。不纳入 Windows 服务/Session 0、`HKLM` 写入、Windows 防火墙规则或其他系统级配置修改。
 5. **构建与目录**：CMake 顶层放在 `win/CMakeLists.txt`，构建目录使用根目录 `build/win/`；演示程序采用统一的角色化 `apps/ipc_demo.c`（按 `--mechanism` 选择子机制），不要求每个模块单独产出独立演示 exe。
 6. **正式开发门控**：本计划确认后仍未开始编码；必须等待用户明确发送【正式开发】指令后，才创建 CMake/源码/测试并开始 Phase 1。在此之前不修改 `docs/Windows-IPC机制调研.md`。
+7. **复审结论（v1.0.1）**：无待用户决策的阻断项。Phase 1 的 MIDL + 纯 C17（RPC `ncalrpc` 与 COM 代理/存根）spike 属于技术可行性闸门；仅在出现阻塞时才向用户提交替代方案供决策，不阻断当前等待/启动正式开发。`test_elevated` 实际运行需要用户确认一次 UAC，但这由开关控制，不构成默认测试阻断。
 
 ---
 
-*本计划不包含任何实现代码。v1.0 已获用户确认；等待【正式开发】指令后在 `win/` 下开始 Phase 1。*
+*本计划不包含任何实现代码。v1.0.1 已复审，无待确认事项；等待【正式开发】指令后在 `win/` 下开始 Phase 1。*
