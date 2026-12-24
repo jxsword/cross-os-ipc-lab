@@ -23,6 +23,12 @@ BOOL ipc_child_spawn(const wchar_t *exe, const wchar_t *args,
                      const HANDLE *inherit_handles, DWORD inherit_count,
                      ipc_child_process *out, DWORD *err_out);
 
+/* Like ipc_child_spawn, but redirects the child's standard handles through an
+ * explicit PROC_THREAD_ATTRIBUTE_HANDLE_LIST (STARTF_USESTDHANDLES). */
+BOOL ipc_child_spawn_stdio(const wchar_t *exe, const wchar_t *args,
+                           HANDLE hStdInput, HANDLE hStdOutput, HANDLE hStdError,
+                           ipc_child_process *out, DWORD *err_out);
+
 /* Wait with timeout. On timeout the job is terminated and FALSE/ERROR_TIMEOUT is returned. */
 BOOL ipc_child_wait(ipc_child_process *child, DWORD timeout_ms, DWORD *exit_code, DWORD *err_out);
 

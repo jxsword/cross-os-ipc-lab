@@ -108,3 +108,46 @@
 - `Local\` 命名空间内共享内存、同步对象、句柄传递均按 Win32 语义工作；`Global\` 权限差异已按对象类型分别记录（同步对象可建、file-mapping 需 `SeCreateGlobalPrivilege`）。
 - 测试结束检查 `%TEMP%` 无 `ipc-lab-*` 残留目录（`ipc_delete_tree` 递归清理成功）。
 
+## 4. Phase 3 实测结果：管道、邮件槽与 IOCP（M04、M05、M11）
+
+结果日期：2026-12-25。`test_anonymous_pipe`、`test_named_pipe`、`test_mailslot`、`test_iocp_ipc` 在 Debug + Release + Ninja 下均通过。
+
+### 4.1 M04 匿名管道（`test_anonymous_pipe`）
+
+- 父进程用 `STARTUPINFOEXW` + `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` 把子进程 stdin/stdout 重定向到两条匿名管道（仅子进程端句柄列入继承列表，父进程端 `SetHandleInformation` 清除继承）。
+- 子进程以 `--child echo 3` 自启动，按 4 字节长度前缀帧协议回显；实测 7 / 1000 / 262144 字节三帧全部一致；父进程关闭写端后子进程读到 EOF 正常退出（退出码 0）。
+
+### 4.2 M04 命名管道（`test_named_pipe`）
+
+| 子项 | 实测结果 |
+|---|---|
+| 字节模式跨进程 | 5 轮不同长度帧（7/1000/4096/7/1000）双向一致；采用“客户端发完所有帧后发 4 字节 0 标记并关闭、服务端精确读完标记后等待 EOF 再断开”的无竞争握手，避免服务端提前 `DisconnectNamedPipe` 丢缓冲数据 |
+| 消息模式边界 | `PIPE_TYPE_MESSAGE` 下每个 `WriteFile` 为一条消息；服务端逐条读消息；5000 字节大消息用 8 字节小缓冲读返回 `ERROR_MORE_DATA`（读到 8 字节），继续 `ReadFile` 读完同一条消息后回显；消息边界语义验证通过 |
+| 多实例服务 | `max_instances=4`；两个客户端并发连接，服务端串行接受并回显，两客户端均成功（退出码 0） |
+| 本地化 DACL | 以当前用户 SID 构造 `D:P(A;;GA;;;<SID>)` 的 SD 创建管道；同用户客户端子进程可连接并完成帧交换 |
+| 客户端模拟特权探测 | 非提升令牌下 `ImpersonateNamedPipeClient` 失败（实测错误码 1368），与“需要 `SeImpersonatePrivilege`”一致并记录；成功路径留待 `test_elevated` |
+
+实现说明：本机 `GetNamedPipeHandleStateW` 对新建管道句柄（含客户端句柄）一律返回 `ERROR_INVALID_PARAMETER`（87，spike 实测普通管道同样失败），因此状态查询未纳入断言，仅记录该环境事实。
+
+### 4.3 M05 本地邮件槽（`test_mailslot`）
+
+| 子项 | 实测结果 |
+|---|---|
+| 跨进程消息 | 服务端子进程创建槽（最大 4096、读超时 500ms）；父进程写 5 条消息（11/2048/11/2048/4000 字节）；服务端逐条读回并校验内容与长度，全部一致 |
+| 读超时 | 空槽 `ReadFile` 阻塞到槽读超时后失败，实测错误码 `ERROR_SEM_TIMEOUT`（121，与文档一致）；注意空槽句柄 `WaitForSingleObject` 会立即返回（实测），必须以 `ReadFile` 作为阻塞原语 |
+| 大小限制 | 5000 字节消息写入最大 4096 的槽被写端拒绝（`CreateFileW`+`WriteFile` 失败），错误码记录 |
+
+实现说明：`GetMailslotInfo` 参数顺序为 (hSlot, lpMaxMessageSize, lpNextSize, lpMessageCount, lpReadTimeout)；SDK 中不存在 `GetMailslotInfoW`（无宽字符变体）。
+
+### 4.4 M11 IOCP（`test_iocp_ipc`）
+
+| 子项 | 实测结果 |
+|---|---|
+| 同进程重叠管道 + IOCP | `CreateIoCompletionPort` 创建完成端口并关联重叠命名管道服务端句柄；重叠 `ReadFile` 挂起；客户端写入 100 字节后 `GetQueuedCompletionStatus` 返回 completion key=`0x1234`、`lpOverlapped` 为原 `OVERLAPPED*`、transferred=100；`PostQueuedCompletionStatus` 自定义停止包（key=`0xDEAD`）可被同端口另一句柄出队；`CancelIoEx` 取消的重叠 I/O 仍会完成并出队 |
+| 跨进程共享完成端口 | 父进程创建 IOCP 并以句柄列表把端口句柄继承给子进程；子进程创建重叠命名管道并关联继承的端口，发起重叠读；父进程作为客户端发 3 帧（5/500/3000 字节），子进程每次重叠读完成后原样回显；三帧回显全部一致；父进程经自己端口句柄 `PostQueuedCompletionStatus(KEY_STOP)` 后子进程退出码 0 |
+
+### 4.5 Phase 3 结论
+
+- 匿名/命名管道、消息模式边界、多实例、DACL 本地化、邮件槽消息边界/超时/大小限制、IOCP 完成端口（含跨进程共享与停止哨兵）在 Debug/Release/Ninja 三套构建全部通过。
+- 所有阻塞点有界（超时 + Job Object 兜底），无挂死；测试结束无残留管道/槽对象与临时文件。
+

@@ -16,9 +16,9 @@ BOOL ipc_make_inheritable(HANDLE h)
     return SetHandleInformation(h, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
 }
 
-BOOL ipc_child_spawn(const wchar_t *exe, const wchar_t *args,
-                     const HANDLE *inherit_handles, DWORD inherit_count,
-                     ipc_child_process *out, DWORD *err_out)
+static BOOL ipc_child_spawn_ex(const wchar_t *exe, const wchar_t *args,
+                               const HANDLE *inherit_handles, DWORD inherit_count,
+                               STARTUPINFOEXW *si_pre, ipc_child_process *out, DWORD *err_out)
 {
     wchar_t exe_path[MAX_PATH * 4];
     wchar_t cmdline[8192];
@@ -40,6 +40,9 @@ BOOL ipc_child_spawn(const wchar_t *exe, const wchar_t *args,
     ZeroMemory(out, sizeof(*out));
     ZeroMemory(&si, sizeof(si));
     ZeroMemory(&pi, sizeof(pi));
+    if (si_pre != NULL) {
+        CopyMemory(&si, si_pre, sizeof(si));
+    }
 
     if (exe == NULL) {
         DWORD n = GetModuleFileNameW(NULL, exe_path, (DWORD)IPC_ARRAYSIZE(exe_path));
@@ -150,6 +153,41 @@ cleanup:
         *err_out = err;
     }
     return ok;
+}
+
+BOOL ipc_child_spawn(const wchar_t *exe, const wchar_t *args,
+                     const HANDLE *inherit_handles, DWORD inherit_count,
+                     ipc_child_process *out, DWORD *err_out)
+{
+    STARTUPINFOEXW pre;
+
+    ZeroMemory(&pre, sizeof(pre));
+    return ipc_child_spawn_ex(exe, args, inherit_handles, inherit_count, &pre, out, err_out);
+}
+
+BOOL ipc_child_spawn_stdio(const wchar_t *exe, const wchar_t *args,
+                           HANDLE hStdInput, HANDLE hStdOutput, HANDLE hStdError,
+                           ipc_child_process *out, DWORD *err_out)
+{
+    STARTUPINFOEXW pre;
+    HANDLE std_handles[3];
+    DWORD count = 0;
+
+    ZeroMemory(&pre, sizeof(pre));
+    pre.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    if (hStdInput != NULL) {
+        pre.StartupInfo.hStdInput = hStdInput;
+        std_handles[count++] = hStdInput;
+    }
+    if (hStdOutput != NULL) {
+        pre.StartupInfo.hStdOutput = hStdOutput;
+        std_handles[count++] = hStdOutput;
+    }
+    if (hStdError != NULL) {
+        pre.StartupInfo.hStdError = hStdError;
+        std_handles[count++] = hStdError;
+    }
+    return ipc_child_spawn_ex(exe, args, std_handles, count, &pre, out, err_out);
 }
 
 BOOL ipc_child_wait(ipc_child_process *child, DWORD timeout_ms, DWORD *exit_code, DWORD *err_out)

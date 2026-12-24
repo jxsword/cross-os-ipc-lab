@@ -79,6 +79,11 @@ ipc_lab_add_test(test_common
 include(cmake/sync.cmake)
 
 # ---------------------------------------------------------------------------
+# Phase 3: pipes, mailslots, IOCP (M04, M05, M11)
+# ---------------------------------------------------------------------------
+include(cmake/pipes.cmake)
+
+# ---------------------------------------------------------------------------
 # Phase 1 toolchain / API feasibility spike
 # ---------------------------------------------------------------------------
 ipc_lab_add_test(test_toolchain_spike
