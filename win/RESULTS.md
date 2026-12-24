@@ -176,4 +176,36 @@
 - AF_UNIX 未支持类型（`SOCK_DGRAM`/`SOCK_SEQPACKET`）按能力探针记录实际错误码，不判失败。
 - `winsock2.h` 必须在 `windows.h` 之前包含；`MSG_DONTWAIT` 在 Windows 不存在（非阻塞以 `select` + 阻塞 `send/recv` 组合实现）；`recvfrom` 的源地址参数不能传 NULL（实测 `WSAEFAULT` 10014）。
 
+## 6. Phase 5 实测结果：窗口消息、剪贴板与 DDE（M08、M09、M10）
+
+结果日期：2026-12-25。`test_window_messages`、`test_dde_ipc` 在 Debug + Release + Ninja 下通过；`test_clipboard_ipc` 默认 SKIP（77），设置 `IPC_LAB_ALLOW_CLIPBOARD=1` 后实测通过（会清空当前剪贴板，测试后 `EmptyClipboard` 清理）。
+
+### 6.1 M08 窗口消息（`test_window_messages`）
+
+| 子项 | 实测结果 |
+|---|---|
+| 消息窗口跨进程 | 子进程注册类并创建 `HWND_MESSAGE` 窗口并泵消息；父进程按类名 `FindWindowW` 发现窗口（轮询等待窗口出现）；`SendMessageTimeoutW(WM_COPYDATA, SMTO_NORMAL\|SMTO_ABORTIFHUNG)` 传递 62 字节含中文的只读载荷；接收方将数据复制到自己内存（遵循“不得释放/修改 lParam 内存”规则） |
+| 回复通道 | 实测发现：WM_COPYDATA 跨进程 `SendMessageTimeout` 的返回值只保证 TRUE/FALSE（接收方返回 0x3E8002，父进程收到 1），不能携带长度；改为接收方处理完后向父进程窗口（经 `COPYDATASTRUCT.dwData` 传递句柄）`PostMessageW(IPC_WM_CONFIRM, len)`，父进程泵自己的队列收到确认并校验长度 62 |
+| UIPI/超时 | 全部使用带超时变体（`SendMessageTimeoutW`），父进程停止子进程用 `PostMessageW(IPC_WM_QUIT_CHILD)` → 子泵收到 `WM_QUIT` 退出 |
+
+### 6.2 M09 剪贴板（`test_clipboard_ipc`）
+
+| 子项 | 实测结果 |
+|---|---|
+| 自定义格式读写 | `RegisterClipboardFormatW(L"IPCLabClipTest")`；`GlobalAlloc(GMEM_MOVEABLE)` + `SetClipboardData`；`GetClipboardData` + `DdeAccessData` 式 `GlobalLock` 读回；含中文的 47 字节载荷往返一致；结束 `EmptyClipboard` 清理 |
+| 门控 | 未设置 `IPC_LAB_ALLOW_CLIPBOARD` 时打印警告并以 77 退出；设置后运行通过。窗口站不可见（非交互桌面）时同样 SKIP |
+
+### 6.3 M10 DDEML（`test_dde_ipc`）
+
+| 子项 | 实测结果 |
+|---|---|
+| DDE 会话 | 子进程 `DdeInitializeW` + `DdeCreateStringHandleW` + `DdeNameService(DNS_REGISTER)` 注册服务名并泵 DDE 消息；父进程 `DdeConnect`（服务注册传播延迟内重试 5 次）+ `DdeClientTransaction(XTYP_REQUEST)`；服务端回调处理 `XTYP_CONNECT`（返回 TRUE 接受连接，返回 0 会拒绝）与 `XTYP_REQUEST`（`DdeCreateDataHandle` 返回“中文-DDE-响应”UTF-16 载荷）；客户端 `DdeAccessData` 读回 20 字节/10 字符，与 `L"中文-DDE-响应"` 完全一致 |
+| 清理 | `DdeFreeDataHandle`、`DdeDisconnect`、服务端 `DNS_UNREGISTER` + `DdeUninitialize`，HKCU/系统无残留 |
+
+### 6.4 Phase 5 结论
+
+- 窗口消息（消息窗口 + WM_COPYDATA + 窗口发现）、剪贴板（opt-in）、DDEML（服务端/客户端事务）在交互式桌面可用并双进程验证通过；UI 测试 `RUN_SERIAL` 串行。
+- 记录的环境事实：WM_COPYDATA 跨进程返回值仅 TRUE/FALSE；DDEML 服务注册传播需要短暂重试；`DdeInitializeW` 回调须按 CALLBACK 约定声明。
+
+
 

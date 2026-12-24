@@ -89,6 +89,11 @@ include(cmake/pipes.cmake)
 include(cmake/sockets.cmake)
 
 # ---------------------------------------------------------------------------
+# Phase 5: window messages, clipboard, DDE (M08, M09, M10)
+# ---------------------------------------------------------------------------
+include(cmake/ui.cmake)
+
+# ---------------------------------------------------------------------------
 # Phase 1 toolchain / API feasibility spike
 # ---------------------------------------------------------------------------
 ipc_lab_add_test(test_toolchain_spike
