@@ -22,9 +22,9 @@ static int child_pair(int sock, int type)
             if (send(sock, frames[i], len, 0) != (ssize_t)len) return 10;
         }
         for (int i = 0; i < 3; ++i) {
-            size_t expect = strlen(frames[i]) + 1;
-            ssize_t n = recv(sock, buf, sizeof(buf), 0);
-            if (n != (ssize_t)expect || memcmp(buf, frames[i], expect) != 0) return 11;
+            size_t expect = strlen(frames[i]);
+            if (ipc_lab_read_exact(sock, buf, expect) != (ssize_t)expect ||
+                memcmp(buf, frames[i], expect) != 0) return 11;
         }
     } else {
         /* DGRAM / SEQPACKET: 3 preserved boundaries. */
@@ -86,12 +86,14 @@ static void test_pair_type(int type, const char *label)
 
     char buf[256];
     if (type == SOCK_STREAM) {
-        const char *frames[] = { "one+", "two!+", "three!!+" };
+        const char *frames[] = { "one", "two!", "three!!" };
         for (int i = 0; i < 3; ++i) {
-            ssize_t n = recv(sv[0], buf, sizeof(buf), 0);
-            IPC_ASSERT(n == (ssize_t)strlen(frames[i]) &&
-                       memcmp(buf, frames[i], (size_t)n) == 0);
-            IPC_ASSERT(send(sv[0], frames[i], (size_t)n, MSG_NOSIGNAL) == n);
+            size_t expect = strlen(frames[i]);
+            ssize_t n = ipc_lab_read_exact(sv[0], buf, expect);
+            IPC_ASSERT(n == (ssize_t)expect &&
+                       memcmp(buf, frames[i], expect) == 0);
+            if (n != (ssize_t)expect) break;
+            IPC_ASSERT(send(sv[0], frames[i], expect, MSG_NOSIGNAL) == (ssize_t)expect);
         }
     } else {
         const char *frames[] = { "AAAAA", "BBBBBBBBBBB", "C" };
@@ -185,5 +187,5 @@ int main(int argc, char **argv)
     test_pair_type(SOCK_SEQPACKET, "M09 AF_UNIX SEQPACKET");
     test_named(0);
     test_named(1);
-    return 0;
+    return ipc_test_cumulative_failed > 0 ? 1 : 0;
 }

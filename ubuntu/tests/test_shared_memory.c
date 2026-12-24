@@ -48,6 +48,28 @@ static int child_verify_fd(int fd, unsigned seed_in, unsigned seed_out)
     return 0;
 }
 
+static int child_verify_posix(const char *name, unsigned seed_in, unsigned seed_out)
+{
+    int fd = ipc_shm_posix_open(name);
+    if (fd < 0) {
+        return 15;
+    }
+    void *p = mmap(NULL, SHM_TEST_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (p == MAP_FAILED) {
+        close(fd);
+        return 16;
+    }
+    if (check_bytes((const unsigned char *)p, SHM_TEST_SIZE, seed_in) != 0) {
+        munmap(p, SHM_TEST_SIZE);
+        close(fd);
+        return 17;
+    }
+    set_bytes((unsigned char *)p, SHM_TEST_SIZE, seed_out);
+    munmap(p, SHM_TEST_SIZE);
+    close(fd);
+    return 0;
+}
+
 static int child_cow(int fd)
 {
     void *p = mmap(NULL, SHM_TEST_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
@@ -118,6 +140,9 @@ int main(int argc, char **argv)
             set_bytes((unsigned char *)p, SHM_TEST_SIZE, seed_out);
             return ipc_shm_sysv_detach(p) == 0 ? 0 : 12;
         }
+        if (strcmp(argv[2], "verify_posix") == 0) {
+            return child_verify_posix(argv[3], seed_in, seed_out);
+        }
         if (strcmp(argv[2], "verify") == 0) {
             return child_verify_fd(fd, seed_in, seed_out);
         }
@@ -160,8 +185,8 @@ int main(int argc, char **argv)
     posix_p = mmap(NULL, SHM_TEST_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, posix_fd, 0);
     IPC_ASSERT(posix_p != MAP_FAILED);
     set_bytes((unsigned char *)posix_p, SHM_TEST_SIZE, 7);
-    const char *args_posix[] = { "verify", posix_name, "7", "47", NULL };
-    pid = ipc_harness_spawn("verify", args_posix, -1, IPC_LAB_TIMEOUT_MS);
+    const char *args_posix[] = { posix_name, "7", "47", NULL };
+    pid = ipc_harness_spawn("verify_posix", args_posix, -1, IPC_LAB_TIMEOUT_MS);
     IPC_ASSERT(pid > 0);
     IPC_ASSERT(ipc_harness_wait(pid, IPC_LAB_TIMEOUT_MS) == 0);
     IPC_ASSERT(check_bytes((const unsigned char *)posix_p, SHM_TEST_SIZE, 47) == 0);
@@ -176,7 +201,7 @@ int main(int argc, char **argv)
     set_bytes((unsigned char *)memfd_p, SHM_TEST_SIZE, 11);
     char fdstr[16];
     snprintf(fdstr, sizeof(fdstr), "%d", memfd);
-    const char *args_memfd[] = { "verify", fdstr, "11", "51", NULL };
+    const char *args_memfd[] = { fdstr, "11", "51", NULL };
     pid = ipc_harness_spawn("verify", args_memfd, memfd, IPC_LAB_TIMEOUT_MS);
     IPC_ASSERT(pid > 0);
     IPC_ASSERT(ipc_harness_wait(pid, IPC_LAB_TIMEOUT_MS) == 0);
@@ -185,7 +210,7 @@ int main(int argc, char **argv)
     /* 4. MAP_PRIVATE COW does not propagate back to backing memfd. */
     cow_p = mmap(NULL, SHM_TEST_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE, memfd, 0);
     IPC_ASSERT(cow_p != MAP_FAILED);
-    const char *args_cow[] = { "cow", fdstr, "0", "0", NULL };
+    const char *args_cow[] = { fdstr, "0", "0", NULL };
     pid = ipc_harness_spawn("cow", args_cow, memfd, IPC_LAB_TIMEOUT_MS);
     IPC_ASSERT(pid > 0);
     IPC_ASSERT(ipc_harness_wait(pid, IPC_LAB_TIMEOUT_MS) == 0);

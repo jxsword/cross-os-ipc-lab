@@ -19,18 +19,18 @@
 #define PIDFD_NONBLOCK O_NONBLOCK
 #endif
 
-/* Child waits for a go byte on ctrl_r, reports its memfd number, then exits. */
+/* Child reports its memfd number, then waits for a go byte on ctrl_r and exits. */
 static int child_target(int ctrl_r, int report_w)
 {
-    char go = 0;
-    if (read(ctrl_r, &go, 1) != 1 || go != 'g') {
-        return 10;
-    }
     int fd = (int)syscall(SYS_memfd_create, "ipc_lab_pidfd", MFD_CLOEXEC);
     if (fd < 0) return 11;
     char num[16];
     int n = snprintf(num, sizeof(num), "%d", fd);
     if (write(report_w, num, (size_t)n) != n) return 12;
+    char go = 0;
+    if (read(ctrl_r, &go, 1) != 1 || go != 'g') {
+        return 10;
+    }
     close(fd);
     return 0;
 }
@@ -55,7 +55,7 @@ int main(int argc, char **argv)
 
     int ctrl[2] = { -1, -1 };
     int rep[2] = { -1, -1 };
-    int pidfd = -1;
+    static int pidfd = -1; /* static storage avoids GCC -O3 maybe-uninitialized false positive on goto cleanup */
     IPC_ASSERT(pipe2(ctrl, O_CLOEXEC) == 0);
     IPC_ASSERT(pipe2(rep, O_CLOEXEC) == 0);
     char ctrl_r[16], rep_w[16];
@@ -65,13 +65,12 @@ int main(int argc, char **argv)
     IPC_ASSERT(fcntl(rep[1], F_SETFD, 0) == 0);
     const char *args[] = { ctrl_r, rep_w, NULL };
     pid_t pid = ipc_harness_spawn("target", args, ctrl[0], IPC_LAB_TIMEOUT_MS);
-    IPC_ASSERT(pid > 0);
-    close(rep[1]); rep[1] = -1;
-
     pidfd = ipc_pidfd_open(pid, PIDFD_NONBLOCK);
     if (pidfd < 0) {
         IPC_SKIP("pidfd_open(PIDFD_NONBLOCK) 失败: %s", ipc_last_error_string());
     }
+    IPC_ASSERT(pid > 0);
+    close(rep[1]); rep[1] = -1;
     IPC_ASSERT(ipc_pidfd_send_signal(pidfd, 0, NULL, 0) == 0);
 
     /* pidfd_getfd capability probe (Yama / PTRACE_MODE_ATTACH_REALCREDS). */

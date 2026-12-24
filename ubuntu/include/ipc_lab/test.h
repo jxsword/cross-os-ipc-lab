@@ -12,6 +12,7 @@ typedef struct {
 } ipc_test_state;
 
 extern ipc_test_state ipc_test_state_g;
+extern int ipc_test_cumulative_failed;
 
 void ipc_test_begin(const char *name);
 int ipc_test_end(void);

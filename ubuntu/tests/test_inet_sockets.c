@@ -170,7 +170,7 @@ int main(int argc, char **argv)
     }
     IPC_ASSERT(ipc_harness_wait(pid, IPC_LAB_TIMEOUT_MS) == 0);
     close(fd);
-    return ipc_test_end();
+    return ipc_test_cumulative_failed > 0 ? 1 : 0;
 
 cleanup:
     if (fd >= 0) close(fd);
