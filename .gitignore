@@ -1,0 +1,146 @@
+# ----------
+.vscode/
+
+# agent 相关
+.zcode/
+.mimosa/
+.fixtures/
+
+.workbuddy/
+.codebuddy/
+.opencode/
+
+tmp/
+*.tmp
+*.log
+*.bak
+
+# ============================================================
+# 跨平台 IPC 实验项目（CMake + C，Clang / GCC / MSVC）
+# 以下为追加内容
+# ============================================================
+
+# ---------- CMake 构建目录 ----------
+build/
+build_*/
+build-*/
+
+cmake-build-*/
+/out/
+/bin/
+/lib/
+/install/
+CMakeFiles/
+CMakeScripts/
+
+# ---------- CMake 生成文件 ----------
+CMakeCache.txt
+cmake_install.cmake
+install_manifest*.txt
+CTestTestfile.cmake
+CTestCustom.cmake
+DartConfiguration.tcl
+CPackConfig.cmake
+CPackSourceConfig.cmake
+Testing/
+_deps/
+.cmake/api/
+CMakeUserPresets.json
+compile_commands.json
+build.ninja
+rules.ninja
+.ninja_deps
+.ninja_log
+
+# ---------- 编译器 / 链接器产物（Clang / GCC / MSVC 通用） ----------
+*.o
+*.obj
+*.lo
+*.a
+*.la
+*.lib
+*.so
+*.so.*
+*.dylib
+*.dll
+*.exe
+*.out
+*.exp
+*.ilk
+*.pdb
+*.ipdb
+*.iobj
+*.idb
+*.res
+*.gch
+*.pch
+*.d
+*.dSYM/
+*.gcno
+*.gcda
+*.gcov
+*.profraw
+*.profdata
+
+# ---------- MSVC / Visual Studio 工程与输出 ----------
+.vs/
+Debug/
+Release/
+RelWithDebInfo/
+MinSizeRel/
+x64/
+x86/
+ARM/
+ARM64/
+Win32/
+*.sln
+*.vcxproj
+*.vcxproj.filters
+*.vcxproj.user
+*.vcproj
+*.suo
+*.user
+*.ncb
+*.aps
+*.opensdf
+*.sdf
+*.ipch
+*.tlog
+*.VC.db
+*.VC.VC.opendb
+
+# ---------- Xcode / macOS（Apple Clang） ----------
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+DerivedData/
+*.xcuserstate
+.DS_Store
+._*
+.Spotlight-V100
+.Trashes
+
+# ---------- clangd / 静态分析与编辑器缓存 ----------
+.cache/
+.clangd/
+.ccls-cache/
+.idea/
+.fleet/
+
+# ---------- 运行时与 IPC 实验产物 ----------
+*.sock
+*.fifo
+*.shm
+*.sem
+*.pid
+*.lock
+core
+core.*
+perf.data
+perf.data.old
+
+# ---------- 其他系统 / 编辑器杂项 ----------
+Thumbs.db
+ehthumbs.db
+desktop.ini
+*~
