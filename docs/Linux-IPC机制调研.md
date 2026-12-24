@@ -192,7 +192,7 @@ eventfd 维护内核 `uint64_t`。普通写累加，普通读在非 SEMAPHORE �
 
 ### 5.1 AF_UNIX 三种形态
 
-`SOCK_STREAM` 全双工字节流；`SOCK_DGRAM` 保留边界但通常不提供跨机器可靠传输；`SOCK_SEQPACKET` 保留记录边界且面向连接。地址可以是文件系统路径、以 NUL 开头的抽象命名空间，或 socketpair 无名端点。路径名是发现机制也是攻击面：需使用私有目录、O_NOFOLLOW 检查、正确 umask；抽象名无文件系统权限位，要依赖 `SO_PEERCRED`/SELinux 等。
+`SOCK_STREAM` 全双工字节流；`SOCK_DGRAM` 保留边界、无连接；Linux 上可靠且不重排，缓冲满时写阻塞或 `EAGAIN`；仅限本机；`SOCK_SEQPACKET` 保留记录边界且面向连接。地址可以是文件系统路径、以 NUL 开头的抽象命名空间，或 socketpair 无名端点。路径名是发现机制也是攻击面：需使用私有目录、O_NOFOLLOW 检查、正确 umask；抽象名无文件系统权限位，要依赖 `SO_PEERCRED`/SELinux 等。
 
 | 固定字段 | AF_UNIX 结论 |
 |---|---|
@@ -277,7 +277,7 @@ IPC namespace 明确隔离 System V IPC，并自 2.6.30 隔离 POSIX MQ；需要
 | 2.6.25 | timerfd；signalfd siginfo 扩展 | 内核 API | S ✅ |
 | 2.6.27 | eventfd2/signalfd4/timerfd flags；epoll_create1 | ABI 扩展 | S ✅ |
 | 2.6.30 | POSIX MQ 纳入 IPC namespace | 隔离 | S ✅ |
-| 2.6.30 附近 | eventfd EFD_SEMAPHORE | 语义扩展 | S ⚠️以 man 页面版本字段为准 |
+| 2.6.30 | eventfd EFD_SEMAPHORE | 语义扩展 | S ✅ |
 | 3.17 | memfd_create 主线 | 内核 API | S ✅；3.16 曾为若干提案窗口，不作为稳定 ABI |
 | 3.5~3.14 | POSIX MQ queues_max 临时上限；3.14 去除 | 回归/修复 | S ✅ |
 | 4.14/4.16 | MFD_HUGETLB；与 sealing 组合 | 扩展 | S ✅ |
@@ -354,7 +354,7 @@ IPC namespace 明确隔离 System V IPC，并自 2.6.30 隔离 POSIX MQ；需要
 | 13.3.1 SCM_RIGHTS | 常误称为“传递文件”或复制 fd | 改为“经 AF_UNIX cmsg 传递打开文件描述引用，接收端安装新 fd 号；等同能力委托” | ⚠️ |
 | 13.3.1 io_uring | “完全零拷贝/无系统调用”错误 | 改为“共享 SQ/CQ 控制面，减少陷入；数据路径按 opcode，仍受权限与 seccomp” | ⚠️ |
 | 13.3.1 pidfd | 不能只写“PID 文件描述符” | 改为“对 struct pid/task 的稳定对象句柄；可信号、等待、getfd；6.9 可指单线程” | ⚠️ |
-| 13.3.1 memfd | 不能等同 tmpfs 文件或匿名 mmap 任一单项 | 改为“RAM -backed 匿名文件 fd，可 mmap、sealing、fork/exec/SCM_RIGHTS 传递” | ⚠️ |
+| 13.3.1 memfd | 不能等同 tmpfs 文件或匿名 mmap 任一单项 | 改为“RAM-backed 匿名文件 fd，可 mmap、sealing、fork/exec/SCM_RIGHTS 传递” | ⚠️ |
 | 13.3.1 LSM | 不是单一模块总开关 | 改为“LSM hook 框架；SELinux/AppArmor/BPF LSM 等实施 MAC，叠加 DAC/capability” | ⚠️ |
 | 13.3.1 seccomp | 不是容器沙箱全部 | 改为“按 syscall+args 过滤的 BPF 机制；无法替代 namespace、capability、LSM” | ⚠️ |
 | 12.2.3 `https://man7.org/linux/man-pages/man7/*.html` | 当前 man7 是规范入口；具体页面会随 man-pages 版本更新 | 保留域名，但报告记录访问日期与 man-pages tarball 版本 | ✅ |
@@ -387,11 +387,11 @@ IPC namespace 明确隔离 System V IPC，并自 2.6.30 隔离 POSIX MQ；需要
 [5] https://man7.org/linux/man-pages/man2/pidfd_getfd.2.html
 > “Permission… is governed by… PTRACE_MODE_ATTACH_REALCREDS… HISTORY Linux 5.6.”
 
-[6] https://www.kernel.org/doc/man-pages/online/pages/man7/ipc_namespaces.7.html
+[6] https://man7.org/linux/man-pages/man7/ipc_namespaces.7.html
 > “IPC namespaces isolate… System V IPC objects and… (since Linux 2.6.30) POSIX message queues.”
 
-[7] https://docs.docker.com.tw/engine/security/seccomp/
-> “io_uring_enter… io_uring_register… io_uring_setup… 因可被利用来逃逸容器的安全漏洞而封鎖。”
+[7] https://docs.docker.com/engine/security/seccomp/
+> “io_uring_enter… io_uring_register… io_uring_setup… Blocked due to security vulnerabilities that can be exploited to break out of containers.”
 
 [8] https://man7.org/linux/man-pages/man7/pipe.7.html
 > “Pipes and FIFOs… provide a unidirectional interprocess communication channel… byte stream… no… message boundaries.”
@@ -402,11 +402,11 @@ IPC namespace 明确隔离 System V IPC，并自 2.6.30 隔离 POSIX MQ；需要
 [10] https://man7.org/linux/man-pages/man2/signalfd.2.html
 > “signalfd() Linux 2.6.22… signalfd4() Linux 2.6.27.”
 
-[11] https://www.kernel.org/doc/man-pages/online/pages/man2/timerfd_create.2.html
+[11] https://man7.org/linux/man-pages/man2/timerfd_create.2.html
 > “timerfd_create() creates a timer object… file descriptor may be monitored by… epoll(7).”
 
-[12] https://manpages.ubuntu.com/manpages/focal/zh_CN/man7/unix.7.html
-> “SCM_RIGHTS 为其他进程发送或接收一套打开文件描述符… 效果就如它们已由 dup(2) 创建过一样。”
+[12] https://man7.org/linux/man-pages/man7/unix.7.html
+> “UNIX domain sockets support passing file descriptors or process credentials to other processes using ancillary data.”
 
 [13] https://dbus.freedesktop.org/doc/dbus-daemon.1.html
 > “On non-Windows… allowing only the EXTERNAL authentication mechanism is strongly recommended.”
@@ -689,7 +689,7 @@ flowchart LR
 
 #### G-L-L1-09｜memfd｜语法 `mermaid`｜范式 `结构化`
 
-关键标注要素：内核对象=匿名 inode + shmem 页 + seals；拷贝次数=0 次数据拷贝；阻塞/唤醒点=无内置阻塞，另配 futef/eventfd；权限检查点=sealing 与 fd 传递时的能力；生命周期=fd 引用计数与文件页回收
+关键标注要素：内核对象=匿名 inode + shmem 页 + seals；拷贝次数=0 次数据拷贝；阻塞/唤醒点=无内置阻塞，另配 futex/eventfd；权限检查点=sealing 与 fd 传递时的能力；生命周期=fd 引用计数与文件页回收
 
 ```mermaid
 flowchart LR
@@ -707,7 +707,7 @@ flowchart LR
   end
   subgraph S3["L3 内核实现层"]
     Q["队列/缓冲：无队列，页映射"]
-    WK["阻塞/唤醒点：无内置阻塞，另配 futef/eventfd"]
+    WK["阻塞/唤醒点：无内置阻塞，另配 futex/eventfd"]
     LF["生命周期：fd 引用计数与文件页回收"]
   end
   SC --> A --> NM --> CK --> KO --> Q
@@ -864,9 +864,9 @@ digraph G_L_L2_01 {
     subgraph cluster_q {
       label="内核对象：kern_ipc_perm + msg_queue"; style=rounded; color="#36c";
       node [shape=record,fontname="WenQuanYi Micro Hei"];
-    q0 [label="{槽位0|优先级层 type=1|msg#11|状态:待收}"];
-    q1 [label="{槽位1|优先级层 type=1|msg#12|状态:待收}"];
-    q2 [label="{槽位2|优先级层 type=2|msg#13|状态:待收}"];
+    q0 [label="{槽位0|类型层 type=1|msg#11|状态:待收}"];
+    q1 [label="{槽位1|类型层 type=1|msg#12|状态:待收}"];
+    q2 [label="{槽位2|类型层 type=2|msg#13|状态:待收}"];
       q0 -> q1 -> q2 [style=invis,constraint=true];
     }
     chk [shape=box,style=filled,fillcolor="#ffe4e1",label="权限检查点：入队前校验\nIPC namespace + mode/uid/gid"];
@@ -964,8 +964,8 @@ digraph G_L_L2_03 {
   Kernel [shape=box,style=filled,fillcolor="#dff5df",label="Kernel\n(消费者)"];
   }
   qlast [shape=point,width=0.01,label=""];
-  App -> q0 [label="入队(拷贝1)",ltail="cluster_prod"];
-  qlast -> Kernel [label="出队(拷贝2)",lhead="cluster_cons"];
+  App -> q0 [label="写 SQE(共享环, 0 拷贝)",ltail="cluster_prod"];
+  qlast -> Kernel [label="读 CQE(共享环, 0 拷贝)",lhead="cluster_cons"];
   chk -> q0 [style=dotted,label="检查通过"];
   bp -> wq [style=dashed,label="队列满→生产者入等待队列"];
   wq -> q0 [style=dashed,label="唤醒后重试入队"];
@@ -1045,9 +1045,9 @@ digraph G_L_L2_05 {
   EventLoop [shape=box,style=filled,fillcolor="#dff5df",label="EventLoop\n(消费者)"];
   }
   qlast [shape=point,width=0.01,label=""];
-  Writer -> q0 [label="入队(拷贝1)",ltail="cluster_prod"];
-  Kernel -> q0 [label="入队(拷贝1)",ltail="cluster_prod"];
-  qlast -> EventLoop [label="出队(拷贝2)",lhead="cluster_cons"];
+  Writer -> q0 [label="写 8B(累加)",ltail="cluster_prod"];
+  Kernel -> q0 [label="写 8B(信号排队)",ltail="cluster_prod"];
+  qlast -> EventLoop [label="读 8B",lhead="cluster_cons"];
   chk -> q0 [style=dotted,label="检查通过"];
   bp -> wq [style=dashed,label="队列满→生产者入等待队列"];
   wq -> q0 [style=dashed,label="唤醒后重试入队"];
@@ -1085,8 +1085,8 @@ digraph G_L_L2_06 {
   Server [shape=box,style=filled,fillcolor="#dff5df",label="Server\n(消费者)"];
   }
   qlast [shape=point,width=0.01,label=""];
-  Client -> q0 [label="入队(拷贝1)",ltail="cluster_prod"];
-  qlast -> Server [label="出队(拷贝2)",lhead="cluster_cons"];
+  Client -> q0 [label="一次事务拷贝",ltail="cluster_prod"];
+  qlast -> Server [label="映射区读取",lhead="cluster_cons"];
   chk -> q0 [style=dotted,label="检查通过"];
   bp -> wq [style=dashed,label="队列满→生产者入等待队列"];
   wq -> q0 [style=dashed,label="唤醒后重试入队"];
@@ -1288,7 +1288,7 @@ flowchart TB
 | G-L-L1-06 | L1 主流程图 | AF_INET / TCP / UDP | mermaid | — | 结构化 | 内核对象=socket 与协议栈队列；拷贝次数=2 次（用户↔内核）+ 网卡 DMA；阻塞/唤醒点=阻塞 recv / epoll / 超时重传；权限检查点=iptables/nftables、LSM 与端口权限；生命周期=close 后引用计数回收 |
 | G-L-L1-07 | L1 主流程图 | SCM_RIGHTS / 对端凭据 | mermaid | — | 结构化 | 内核对象=cmsg 附属数据与打开文件描述引用；拷贝次数=0 次数据拷贝（传 fd 引用）；阻塞/唤醒点=recvmsg 等待附属数据到达；权限检查点=SO_PASSCRED / 内核生成 SO_PEERCRED；生命周期=新 fd 安装后独立引用计数 |
 | G-L-L1-08 | L1 主流程图 | eventfd / timerfd | mermaid | — | 结构化 | 内核对象=eventfd 8 字节计数器 / timerfd 定时器对象；拷贝次数=8 字节控制信息；阻塞/唤醒点=epoll 可读唤醒 / read 阻塞；权限检查点=fd 传递时即完成能力转移；生命周期=close 后回收 |
-| G-L-L1-09 | L1 主流程图 | memfd | mermaid | — | 结构化 | 内核对象=匿名 inode + shmem 页 + seals；拷贝次数=0 次数据拷贝；阻塞/唤醒点=无内置阻塞，另配 futef/eventfd；权限检查点=sealing 与 fd 传递时的能力；生命周期=fd 引用计数与文件页回收 |
+| G-L-L1-09 | L1 主流程图 | memfd | mermaid | — | 结构化 | 内核对象=匿名 inode + shmem 页 + seals；拷贝次数=0 次数据拷贝；阻塞/唤醒点=无内置阻塞，另配 futex/eventfd；权限检查点=sealing 与 fd 传递时的能力；生命周期=fd 引用计数与文件页回收 |
 | G-L-L1-10 | L1 主流程图 | pidfd | mermaid | — | 结构化 | 内核对象=struct pid 与匿名 inode；拷贝次数=仅控制信息；阻塞/唤醒点=poll/waitid 阻塞至进程退出；权限检查点=pidfd 能力 + ptrace 访问模式；生命周期=fd 关闭后释放 pid 引用 |
 | G-L-L1-11 | L1 主流程图 | io_uring | mermaid | — | 结构化 | 内核对象=SQ/CQ 共享环、SQE/CQE 数组；拷贝次数=0 次控制面拷贝；数据面按 opcode；阻塞/唤醒点=io_uring_enter 等待或 SQPOLL 唤醒；权限检查点=setup 时权限与 seccomp 过滤；生命周期=fd 关闭、环解除映射后回收 |
 | G-L-L1-12 | L1 主流程图 | D-Bus | mermaid | — | 结构化 | 内核对象=总线守护进程与 AF_UNIX 传输；拷贝次数=2 次（客户端→总线→服务端）；阻塞/唤醒点=方法调用等待回复、信号投递唤醒；权限检查点=策略文件、polkit 与 SASL/EXTERNAL 认证；生命周期=总线名释放与连接断开 |
@@ -1317,7 +1317,7 @@ flowchart TB
 |---|---|---|
 | 5 | 0.5/8.3 | 删去无官方依据的「6.5 pidfd 增强」，改为 5.1/5.3/5.6/5.10/6.9 精确锚点 |
 | 6 | 9-⑥ | 改为「经典 API 未整体移除，但存在 IPC namespace 隔离、io_uring 默认禁用与系统级关闭」 |
-| 13 | 12.2.3 | 内核文档入口补 `doc/html/latest` 与具体页面，记 man-pages 6.19 版本与访问日期 |
+| 13 | 12.2.3 | 内核文档入口补 `doc/html/latest` 与具体页面，记 man-pages 6.20 版本与访问日期 2026-12-25 |
 | 18 | 10.1 | 发行版矩阵按「内核版本+config / libc+init / D-Bus 实现 / ns+seccomp+LSM / 容器裁剪」逐格三层归因 |
 | 19 | 13.3.1 | io_uring、memfd、pidfd、SCM_RIGHTS、SysV IPC、MQ、LSM、seccomp、Binder、D-Bus 条目简介修正 |
 
