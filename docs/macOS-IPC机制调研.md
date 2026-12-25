@@ -29,7 +29,7 @@
 
 ---
 
-> 时间基准：2026-12-22（Asia/Shanghai）。本报告为《三大系统IPC机制调研计划》大纲的正式调研正式调研正文，只讲原理、不写代码。证据分级：S=Apple 官方/归档文档、A=XNU 源码与安全更新说明、B=Apple Developer Forums / WWDC、C=学术旁证。标注「合理推断（需验证）」处均未经官方原文确认。核心结论先行：
+> 时间基准：2026-12-22（Asia/Shanghai）。本报告为《三大系统IPC机制调研计划》大纲的正式调研正文，只讲原理、不写代码。证据分级：S=Apple 官方/归档文档、A=XNU 源码与安全更新说明、B=Apple Developer Forums / WWDC、C=学术旁证。标注「合理推断（需验证）」处均未经官方原文确认。修订记录：2026-12-26 按 macos 分支 S1 CI 实测（macos-26 / Apple clang 21，run 51856078188）修订 §3 问题清单 13 处，修订处在行内标注「CI 实证」。核心结论先行：
 > 1. macOS IPC 的「全部方式」可收敛为一棵以 Mach port 为唯一内核原语的树：所有高层机制（XPC / NSXPC / CFMessagePort / DO / Apple Events / Pasteboard）最终都落到 mach_msg，BSD-POSIX IPC 是与之并列的第二栈而非替代栈。
 > 2. port right 是能力（capability），接收权利唯一、发送权利可复制，这是 Mach 的「根本安全机制」；launchd 的引导命名空间把能力名（service name）映射到 port right，并承担按需启动与崩溃重启。
 > 3. XPC C API 于 10.7 引入、NSXPCConnection 于 10.8 引入（官方 Availability 明示）；客户端身份校验从 PID 迁移到代码签名要求/audit token 的官方 API 是分版本逐步给出的，大纲 13.x 的概括在「Ventura 13 起鼓励」这一点上**不准确**（13.0 才有 NSXPCConnection 侧 API，C API 早在 12.0 就有）。
@@ -69,17 +69,17 @@ port right 的能力语义（接收权利唯一、发送权利可复制、可经
 | AF_UNIX / AF_UNIX 报文 / 抽象（macOS 无 Linux 抽象命名空间） | L3-BSD | socket inode | 现行 | ★★★★ |
 | SysV SHM / POSIX shm_open / mmap MAP_SHARED | L3-BSD | vm_object | 现行 | ★★★ |
 | kqueue / EVFILT_USER / EVFILT_MACHPORT / EVFILT_PROC | L3-BSD | kqueue | 现行 | ★★★（等待/通知） |
-| POSIX mq / sem / pthread 共享 | L3-BSD | 内部分实现 | 现行但极少用 | ★★ |
+| POSIX mq / sem / pthread 共享 | L3-BSD | — | **○ POSIX mq 不可用**（无 `<mqueue.h>`/`mq_open`，CI 实证 `__has_include(<mqueue.h>)==0`）；未命名信号量 `sem_init` 返回 **ENOSYS**（CI 实证），仅 named sem 且已标 deprecated；pthread 共享同步（shm + `PTHREAD_PROCESS_SHARED`）可用 | ○（mq/sem_init）/ ★★（pthread 共享） |
 | App Sandbox：mach-lookup / XPC 沙箱 / 责任进程约束 | 横切 | MACF/Sandbox（Seatbelt）策略 | 现行 | 强制 |
 
-（正文正文示意已并入本档「图组」对应编号图，遵守 11.1 图与文字条目一一绑定、11.4 跨语法不重号。）
+（正文示意已并入本档「图组」对应编号图，遵守 11.1 图与文字条目一一绑定、11.4 跨语法不重号。）
 *图 1：macOS IPC 机制全景观（mermaid，5 要素：节点=机制、边=承载关系、颜色=弃用状态、方向=依赖、注释=版本）。数据来源：Apple Mach Overview 归档、XPC 官方文档 [1][2]。*
 
 ---
 
 ## 2. XNU 双栈成因与 Mach 原语（L3 核心机制）
 
-**XNU 的同址混合内核结构决定了 port/fd 双栈，而非两套可互换的 API。** Mach 3.0 提供任务/线程、地址空间与基于 port 的单向通信；BSD 提供进程模型、文件描述符、socket、管道、信号与权限；IOKit 提供驱动对象模型。三者在同一内核地址空间协作，故同一进程既持有 `ipc_space`（port 名字空间）又持有 `fd` 表。内核以 `fileproc` 等结构把 Mach port 与 BSD fd 统一到描述符表，使 `mach_port_t` 可被 `poll`/`select`/kqueue 观察，但**安全语义不互通**：port 受 port right 能力约束，fd 受 POSIX 权限与 MACF 标签约束。
+**XNU 的同址混合内核结构决定了 port/fd 双栈，而非两套可互换的 API。** Mach 3.0 提供任务/线程、地址空间与基于 port 的单向通信；BSD 提供进程模型、文件描述符、socket、管道、信号与权限；IOKit 提供驱动对象模型。三者在同一内核地址空间协作，故同一进程既持有 `ipc_space`（port 名字空间）又持有 `fd` 表。但两栈**结构不同且互不直通**：port right 存于任务的 `ipc_space`/`ipc_entry`，fd 存于 BSD fd 表；`mach_port_t` **不能**被 `poll`/`select` 观察（CI 实证），kqueue 观察 port 走 `EVFILT_MACHPORT`（§6）；fd↔port 的转换需显式 API（fileport SPI，见 §6）。**安全语义也不互通**：port 受 port right 能力约束，fd 受 POSIX 权限与 MACF 标签约束。
 
 ### 2.1 port 与 port right 能力模型（L3 纯结构化）
 
@@ -93,12 +93,12 @@ port right 的能力语义（接收权利唯一、发送权利可复制、可经
 | 命名空间/权限域 | `ipc_space`（每任务）；跨任务传递即传递能力 |
 | 权限检查点 | 发送：持有 send/send-once right；接收：持有 receive right；内核在 `mach_msg` 路径校验 right 与 seqno |
 | 内核对象与数据结构 | `ipc_port`（消息队列、等待队列、disabled 位）、`ipc_space`（名字→entry 表）、`ipc_kmsg`（内核消息缓冲） |
-| 消息队列/环形缓冲 | 每个 port 一条**单向队列**（默认有界，send 超限阻塞或返回 `MACH_SEND_TIMED_OUT`/`MACH_SEND_WOULD_BLOCK`） |
+| 消息队列/环形缓冲 | 每个 port 一条**单向队列**（默认有界，qlimit 可设，CI 实证默认 5）；满队列时 send **默认阻塞**（CI 实证 `MACH_MSG_TIMEOUT_NONE` 满队列发送无限阻塞）；带超时发送返回 `MACH_SEND_TIMED_OUT`；SDK 26 头文件**未定义** `MACH_SEND_Q_FULL`/`MACH_SEND_WOULD_BLOCK`（CI 实证，§10-13） |
 | 拷贝与映射路径 | 内联数据：一次拷贝（用户→内核→用户）；OOL 描述符：`MACH_MSG_VIRTUAL_COPY`/`PHYSICAL_COPY` 走 `vm_map_copy`，大块可用 COW 映射，避免第二次拷贝 |
 | 阻塞唤醒与等待队列 | 空队列接收者进入 port 的接收等待队列；满队列发送者进入发送等待队列；`MACH_RCV_TIMEOUT`/`MACH_SEND_TIMEOUT` 可控 |
-| 状态迁移与故障模式 | 创建→活动→销毁；持有 receive right 的任务退出→port 销毁，对端 send 得到 `MACH_SEND_INVALID_DEST`；send-once 消费后自动失效； Miguel/dead-name 通知 |
+| 状态迁移与故障模式 | 创建→活动→销毁；持有 receive right 的任务退出→port 销毁，对端 send 得到 `MACH_SEND_INVALID_DEST`；send-once 消费后自动失效；`MACH_NOTIFY_DEAD_NAME` 等死亡通知（CI 实证：port 销毁时送达 PORT_DELETED/PORT_DESTROYED/DEAD_NAME 家族通知） |
 | 身份校验强度 | 能力语义本身是强身份（谁持有 right 谁可发），但**不携带调用者代码身份**，需上层补充 |
-| 攻击面 | port 名猜测（受 seqno 缓解）、权利泄露（send right 被误传）、OOL 内核堆漏洞（历史 `vm_map_copy` 利用面） |
+| 攻击面 | port 名猜测（缓解来自名字中的**世代号 generation number** 位；`seqno` 是消息序号，与防猜测无关）、权利泄露（send right 被误传）、OOL 内核堆漏洞（历史 `vm_map_copy` 利用面） |
 | 官方推荐度 | 内核/系统层；第三方不应直接用 |
 
 （中间渲染图存于 `raw/` 图渲染自检；正式成品图见本报告「图组」章节。）
@@ -125,12 +125,12 @@ MIG（`mach_interface_generator`）把 `.defs` 接口描述编译为客户端/�
 | API 范式 | launchd plist 声明（`MachServices` / `ProgramArguments` / `KeepAlive` / `RunAtLoad`）+ `bootstrap_look_up`（C） |
 | 命名与发现 | 反向 DNS 全局名（`com.example.svc`）；沙箱内只能用 `local-name`（同 app group）或经 `mach-lookup` 例外声明的 `global-name` |
 | 类型与边界 | 名字→send right；无载荷，纯命名服务 |
-| 生命周期 | 由 launchd 托管：首次 lookup/连接触发按需启动；空闲（默认约 60s 无连接）回收；崩溃后按 `KeepAlive`/`ThrottleInterval` 重启 |
+| 生命周期 | 由 launchd 托管：首次 lookup/连接触发按需启动；空闲回收（内部策略，非官方明示固定值）；崩溃后按 `KeepAlive`/`ThrottleInterval` 重启 |
 | 权限检查点 | launchd 校验请求者是否具备该 service 的 lookup 权限；沙箱进程受 `mach-lookup` 例外表约束 |
 | 故障模式 | 名字冲突（先注册者胜）、service 崩溃循环被 throttle、lookup 返回 `BOOTSTRAP_UNKNOWN_SERVICE` |
 | 身份校验 | 名字本身无密码学身份；真实身份需在连接建立后用 audit token / 代码签名要求补强 |
 
-（正文正文示意已并入本档「图组」对应编号图，遵守 11.1 图与文字条目一一绑定、11.4 跨语法不重号。）
+（正文示意已并入本档「图组」对应编号图，遵守 11.1 图与文字条目一一绑定、11.4 跨语法不重号。）
 *图 3：launchd 引导命名空间把名字解析为 port right 并托管 service 生命周期（dot，5 要素：节点=组件、边=解析/通信、方向=能力流向、标签=动作、注记=托管语义）。数据来源：Apple XPC 官方文档 [2]。*
 
 **按需启动与崩溃重启是 launchd 的差异化价值，也是「无状态服务」假设的来源。** 因为 service 可被随时回收与重启，一切状态必须外置（磁盘/共享内存/主进程），不能依赖进程内全局变量；这也是 XPC service 被设计为「无状态工作者」的成因。
@@ -151,7 +151,7 @@ MIG（`mach_interface_generator`）把 `.defs` 接口描述编译为客户端/�
 | 命名空间/权限域 | 沙箱：仅声明过的 `mach-lookup` global-name 或同 group local-name |
 | 权限检查点 | `xpc_connection_set_peer_code_signing_requirement`（12.0+）、`set_peer_lightweight_code_requirement`（14.4+）、`xpc_peer_requirement_t` + `xpc_connection_set_peer_requirement` / `xpc_listener_set_peer_requirement`（26.0+）；`xpc_connection_get_audit_token`（私有/半公开） |
 | 拷贝与映射 | dictionary 序列化为 xpc 内部格式经 mach_msg 发送；大数据用 `xpc_data` 或 fd/OOL 传递以避免拷贝 |
-| 阻塞唤醒 | 完全异步（dispatch queue 回调），无用户态阻塞式 API |
+| 阻塞唤醒 | 以异步为主（dispatch queue 回调）；另有同步变体 `xpc_connection_send_message_with_reply_sync`（官方存在，不建议主线程使用） |
 | 状态迁移 | created → connecting → connected → invalidated；service 崩溃→客户端收到 invalid 事件→可重连 |
 | 优缺点 | 优点：launchd 托管、沙箱友好、异步、支持 fd/endpoint 传递；缺点：C API 冗长、无内建版本容忍 |
 | 适用场景 | 系统级守护/代理、特权 helper、需要跨越沙箱边界的服务 |
@@ -177,7 +177,7 @@ MIG（`mach_interface_generator`）把 `.defs` 接口描述编译为客户端/�
 
 **NSXPCConnection 的「协议即 IDL」是它相对 XPC C 的核心价值，但也是类型安全假象的来源。** `@protocol` 只描述方法签名，`NSXPCInterface` 才约束可序列化类；未显式白名单的类会在解码期失败而非编译期报错，实际维护成本集中在接口演进与白名单同步。
 
-（正文正文示意已并入本档「图组」对应编号图，遵守 11.1 图与文字条目一一绑定、11.4 跨语法不重号。）
+（正文示意已并入本档「图组」对应编号图，遵守 11.1 图与文字条目一一绑定、11.4 跨语法不重号。）
 *图 4：XPC 连接建立、身份校验与托管生命周期（mermaid，5 要素：参与者、消息、分支、注释、注记）。数据来源：Apple XPC 概览 [2]、NSXPCConnection 文档 [4]。*
 
 ---
@@ -197,7 +197,7 @@ Distributed Objects（`NSConnection`、`NSDistantObject`、`NSProtocolChecker`�
 | Apple Events | Apple Event Manager / sdef 术语 | AEDesc（类型化描述符） | 会话式 | TCC + 自动化授权 | 现行（脚本化） |
 | NSPasteboard | 命名粘贴板（一般/查找/拖放） | UTI 类型 + 多种表示 | 系统粘贴板服务托管 | TCC（部分读取） | 现行 |
 
-**分布式通知是「尽力而为」的广播，不适合作为可靠控制通道。** 它经 `distnoted` 转发，投递不保证、无序列号、无回执，且沙箱下需 `com.apple.distributed_notifications` 例外；适合「偏好变更广播」这类幂等提示，不适合状态同步。
+**分布式通知是「尽力而为」的广播，不适合作为可靠控制通道。** 它经 `distnoted` 转发，投递不保证、无序列号、无回执，且沙箱下需 mach-lookup 服务名例外（如 `com.apple.distributed_notifications@1v3`，版本化后缀随系统版本变化）；适合「偏好变更广播」这类幂等提示，不适合状态同步。
 
 **Apple Events 与 Pasteboard 是「语义层 IPC」：它们传输的是意图与数据，而非能力。** Apple Events 的 `AEDesc` 类型系统与 `sdef` 术语表构成事实 IDL，支持 `reply` 事件实现请求-应答；其身份校验依赖 TCC 的自动化权限，历史上是 TCC 绕过高发区。Pasteboard 以 UTI 多表示承载同一数据的多种编码，承诺（promise）机制允许延迟渲染，本质是「经系统服务的共享内存/拷贝」而非直连。
 
@@ -210,7 +210,7 @@ Distributed Objects（`NSConnection`、`NSDistantObject`、`NSProtocolChecker`�
 | 机制 | 边界 | 命名 | 拷贝 | 身份 | 适用 |
 |---|---|---|---|---|---|
 | pipe/FIFO | 无（字节流） | 路径（FIFO）/继承 | 内核缓冲拷贝 | 无 | 父子进程、shell 管线 |
-| AF_UNIX | 可选（DGRAM） | 文件系统路径 | 内核拷贝；SCM_RIGHTS 传 fd | SO_PEERCRED（PID/UID，可复用） | 本机 C/S、传 fd |
+| AF_UNIX | 可选（DGRAM） | 文件系统路径 | 内核拷贝；SCM_RIGHTS 传 fd | **LOCAL_PEERCRED**（`struct xucred`：uid/gid）+ **LOCAL_PEERPID**（pid；CI 实证两宏均存在）；无 `SO_PEERCRED`（CI 实证未定义）、无 `LOCAL_PEEREID`/`struct unpcbid`（FreeBSD 专属，CI 实证不存在） | 本机 C/S、传 fd |
 | shm/mmap | 无（共享区） | shm 名 / 文件 | 零拷贝 | 无 | 大数据、高频交换 |
 | kqueue | 事件 | — | — | — | 多路等待、port 合并 |
 
@@ -220,7 +220,7 @@ Distributed Objects（`NSConnection`、`NSDistantObject`、`NSProtocolChecker`�
 
 ## 7. 深入事件一：Distributed Objects / NSConnection 的弃用与 XPC 替代
 
-**时间线**：1990s NeXTSTEP/OPENSTEP 时代随 Foundation 引入 → Mac OS X 10.0 继承 → 10.5 前后随沙箱与 launchd 兴起，XPC 路线开始被官方推荐 → 后续版本文档把 `NSConnection`/`NSDistantObject`/`NSProtocolChecker`/`NSMachBootstrapServer` 标注为 Deprecated/Legacy，推荐路径为 XPC/NSXPCConnection。
+**时间线**：1990s NeXTSTEP/OPENSTEP 时代随 Foundation 引入 → Mac OS X 10.0 继承 → 10.5/10.6 沙箱（Seatbelt）与 GCD（libdispatch）奠基 → **10.7 XPC 引入**（后成官方推荐路线）→ 后续版本文档把 `NSConnection`/`NSDistantObject`/`NSProtocolChecker`/`NSMachBootstrapServer` 标注为 Deprecated/Legacy，推荐路径为 XPC/NSXPCConnection。
 
 **官方原话与理由（逐字）**：Mach Overview 归档指出 port right 所有权是 Mach 的基础安全机制 [1]；XPC 官方页将 XPC 定义为轻量 IPC 机制并由 launchd 管理生命周期 [2]。DO 的弃用说明并未给出单一“弃用声明长文”，而是在各 API 参考页以 Deprecated/Legacy 标签呈现，并配合「使用 XPC 代替」的指导；本报告未检索到 Apple 单独发布的 DO 弃用白皮书，故「官方明示」限定为「API 参考页标注 + 推荐 XPC」，更细的理由属于**合理推断（需验证）**。
 
@@ -234,7 +234,7 @@ Distributed Objects（`NSConnection`、`NSDistantObject`、`NSProtocolChecker`�
 
 ## 8. 深入事件二：从 PID 到代码签名要求 / audit token 的客户端校验迁移
 
-（正文正文示意已并入本档「图组」对应编号图，遵守 11.1 图与文字条目一一绑定、11.4 跨语法不重号。）
+（正文示意已并入本档「图组」对应编号图，遵守 11.1 图与文字条目一一绑定、11.4 跨语法不重号。）
 *图 5：客户端身份校验 API 演进时间线（mermaid，5 要素：版本、API 名、约束类型、分支、注记）。数据来源：Apple Developer 文档 Availability 字段 [3][4]。*
 
 （中间渲染图存于 `raw/` 图渲染自检；正式成品图见本报告「图组」章节。）
@@ -273,7 +273,7 @@ Distributed Objects（`NSConnection`、`NSDistantObject`、`NSProtocolChecker`�
 
 | 版本 | IPC 相关 |
 |---|---|
-| 10.0 Cheetah | 继承 NeXTSTEP Mach/ORBit 风格 DO、Apple Events（源自 Mac OS Classic 的 Apple Event Manager，1980s 末 System 7 时代） |
+| 10.0 Cheetah | 继承 NeXTSTEP 自有、基于 Mach port 的 DO（DO 是 NeXT 自有技术，与 GNOME 的 ORBit/CORBA 无关）、Apple Events（源自 Mac OS Classic 的 Apple Event Manager，1980s 末 System 7 时代） |
 | 10.1–10.3 | DO 成熟，CFMessagePort 随 Carbon/CF 引入 |
 | 10.4 Tiger | launchd 引入（取代 xinetd/部分 init.d），引导命名空间成型 |
 | 10.5 Leopard | Seatbelt 沙箱（MACF 首个完整实现） |
@@ -812,7 +812,7 @@ digraph G_M_L2_03 {
 
 #### G-M-L3-01｜Mach port / ipc_space 权利引用计数｜语法 `mermaid`｜范式 `结构化`
 
-关键标注要素：
+关键标注要素：内核对象=ipc_port / ipc_space / ipc_entry / 消息队列；拷贝次数=2 次（OOL 走 vm_map_copy 页映射）；阻塞/唤醒点=等待队列与完成通知；权限检查点=持有 send right 即能力；生命周期=权利引用计数归零、port 销毁转 dead name
 
 ```mermaid
 stateDiagram-v2
@@ -887,7 +887,7 @@ digraph G_M_L3_03 {
 
 #### G-M-L3-04｜MACF / 沙箱 mach-lookup 检查点｜语法 `mermaid`｜范式 `结构化`
 
-关键标注要素：
+关键标注要素：内核对象=MACF hook / SBPL 规则 / port right；拷贝次数=仅控制信息；阻塞/唤醒点=被拒请求返回错误而非阻塞；权限检查点=MACF 策略 + 代码签名/entitlement；生命周期=随沙箱扩展与进程生命周期
 
 ```mermaid
 stateDiagram-v2
@@ -952,10 +952,10 @@ flowchart TB
 | G-M-L2-01 | L2 消息队列图 | Mach port 消息队列 | dot | Mermaid 仅有节点→边，无原生 cluster/rank/record/compound 严格层次与槽位；按 11.3 第 1 行切 Graphviz DOT | 结构化 | 内核对象=ipc_port + ipc_space + ipc_kmsg；拷贝次数=2 次；OOL 走 vm_map_copy/COW；阻塞/唤醒点=mach_msg 收发阻塞与超时；权限检查点=port right 能力域（send/receive）；生命周期=权利引用计数归零转 dead name |
 | G-M-L2-02 | L2 消息队列图 | XPC 连接消息队列 | dot | Mermaid 仅有节点→边，无原生 cluster/rank/record/compound 严格层次与槽位；按 11.3 第 1 行切 Graphviz DOT | 结构化 | 内核对象=xpc_connection_t + reply 队列；拷贝次数=2 次；xpc_shmem 共享映射；阻塞/唤醒点=异步 handler 与 invalidation 唤醒；权限检查点=代码签名要求/entitlement + launchd 命名空间；生命周期=launchd 托管 + 连接引用计数 |
 | G-M-L2-03 | L2 消息队列图 | CFMessagePort 消息队列 | dot | Mermaid 仅有节点→边，无原生 cluster/rank/record/compound 严格层次与槽位；按 11.3 第 1 行切 Graphviz DOT | 结构化 | 内核对象=CFMessagePort 封装的 Mach port；拷贝次数=2 次；阻塞/唤醒点=RunLoop/delegate 唤醒；权限检查点=端口名注册权限 + port right；生命周期=port right 与 CF 对象释放 |
-| G-M-L3-01 | L3 内核层 | Mach port / ipc_space 权利引用计数 | mermaid | — | 结构化 |  |
+| G-M-L3-01 | L3 内核层 | Mach port / ipc_space 权利引用计数 | mermaid | — | 结构化 | 内核对象=ipc_port / ipc_space / ipc_entry / 消息队列；拷贝次数=2 次（OOL 走 vm_map_copy 页映射）；阻塞/唤醒点=等待队列与完成通知；权限检查点=持有 send right 即能力；生命周期=权利引用计数归零、port 销毁转 dead name |
 | G-M-L3-02 | L3 内核层 | mach_msg 内联/OOL 拷贝路径 | dot | 内联/OOL/COW 拷贝路径与页映射层次需 cluster/record；按 11.3 第 1、5 行切 Graphviz | 结构化 | 内核对象=ipc_kmsg + vm_map_copy + 端口消息队列；拷贝次数=2 次（OOL 为页映射/COW）；阻塞/唤醒点=队列空/满等待；权限检查点=send right 校验；生命周期=消息与权利引用计数 |
 | G-M-L3-03 | L3 内核层 | launchd 引导命名空间树与按需启动 | dot | 引导命名空间分层树需 cluster/rank 精确控制；按 11.3 第 5 行切 Graphviz | 结构化 | 内核对象=bootstrap port + launchd 注册表 + 服务进程；拷贝次数=仅控制信息；阻塞/唤醒点=客户端等待按需启动；权限检查点=命名空间归属 + mach-lookup；生命周期=launchd 托管空闲回收/崩溃重启 |
-| G-M-L3-04 | L3 内核层 | MACF / 沙箱 mach-lookup 检查点 | mermaid | — | 结构化 |  |
+| G-M-L3-04 | L3 内核层 | MACF / 沙箱 mach-lookup 检查点 | mermaid | — | 结构化 | 内核对象=MACF hook / SBPL 规则 / port right；拷贝次数=仅控制信息；阻塞/唤醒点=被拒请求返回错误而非阻塞；权限检查点=MACF 策略 + 代码签名/entitlement；生命周期=随沙箱扩展与进程生命周期 |
 | G-M-NAV-01 | 导航图 | macOS IPC 机制分层总览 | mermaid | — | 结构化 | 导航：分层模型 5 要素标注位置 |
 
 ---
