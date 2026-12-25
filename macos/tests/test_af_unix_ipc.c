@@ -243,9 +243,15 @@ static void test_peer_identity_cross_process(void)
     if (afd < 0) {
         goto cleanup;
     }
+    /* ack 字节协议：子进程保持连接直至父进程完成 LOCAL_PEERPID 查询，避免对端退出竞态。 */
     IPC_ASSERT(ipc_unix_peer_ids(afd, &pid, &uid, &gid) == 0);
     IPC_ASSERT_MSG(pid == child.pid, "peer pid=%d child pid=%d", (int)pid, (int)child.pid);
     IPC_ASSERT(uid == getuid());
+    {
+        char ack = 'A';
+
+        IPC_ASSERT(ipc_write_full(afd, &ack, 1) == 0);
+    }
     IPC_ASSERT_MSG(ipc_child_wait(&child, 30000, &code) == 0 && code == 0,
                    "child code=%d", code);
 
@@ -299,6 +305,7 @@ static int run_child_role(int argc, char **argv)
         uid_t uid = 0;
         gid_t gid = 0;
         int rc = 0;
+        char c = 0;
 
         if (fd < 0) {
             return 2;
@@ -309,6 +316,12 @@ static int run_child_role(int argc, char **argv)
             rc = 4;
         } else if (uid != getuid()) {
             rc = 5;
+        }
+        if (rc == 0) {
+            /* 阻塞等父进程 ack（EOF 亦可），保持连接便于父进程完成对端身份查询 */
+            if (read(fd, &c, 1) < 0) {
+                rc = 6;
+            }
         }
         close(fd);
         return rc;
