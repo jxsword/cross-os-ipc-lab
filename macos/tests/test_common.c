@@ -89,6 +89,9 @@ static const ipc_test_case g_cases[] = {
 
 int main(int argc, char **argv)
 {
+    if (argc >= 3 && strcmp(argv[1], "--child") == 0 && strcmp(argv[2], "noop") == 0) {
+        return 0;
+    }
     ipc_test_init("test_common", argc, argv);
     ipc_test_run_cases(g_cases, IPC_ARRAYSIZE(g_cases));
     return ipc_test_finish();
