@@ -26,7 +26,8 @@ void ipc_probe_no_posix_mq(ipc_probe_result *out);
 /* 负向：sem_init 在 macOS 返回 ENOSYS（仅 sem_open 可用，已标 deprecated）。 */
 void ipc_probe_sem_init_enosys(ipc_probe_result *out);
 
-/* 正向：LOCAL_PEERCRED / LOCAL_PEEREID 存在；SO_PEERCRED 宏不存在。 */
+/* 正向：LOCAL_PEERCRED / LOCAL_PEERPID 存在；SO_PEERCRED 宏不存在；
+ * LOCAL_PEEREID/struct unpcbid 不存在（SDK 26 实证，调研档问题 #2 证据）。 */
 void ipc_probe_local_peercred(ipc_probe_result *out);
 
 #endif /* IPC_LAB_PROBES_H */
