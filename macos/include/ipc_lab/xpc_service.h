@@ -1,0 +1,38 @@
+#ifndef IPC_LAB_XPC_SERVICE_H
+#define IPC_LAB_XPC_SERVICE_H
+
+/* M02: XPC C API + launchd（调研档 §3/§4）。 */
+
+#include "ipc_lab/common.h"
+
+#include <xpc/xpc.h>
+
+#ifdef __cplusplus
+#error "This project is pure C17; C++ is not allowed."
+#endif
+
+/* 创建监听连接（launchd 服务；XPC_CONNECTION_MACH_SERVICE_LISTENER）。 */
+xpc_connection_t ipc_xpc_create_listener(const char *service_name);
+
+/* 创建客户端连接（同名 mach service）。 */
+xpc_connection_t ipc_xpc_create_client(const char *service_name);
+
+/* 发送字典消息并同步等 reply（超时 ms；reply 经出参带回）。 */
+int ipc_xpc_send_with_reply(xpc_connection_t conn, xpc_object_t message,
+                            xpc_object_t *reply_out, unsigned timeout_ms);
+
+/* 连接失效回调注册。 */
+void ipc_xpc_set_event_handler(xpc_connection_t conn, xpc_handler_t handler);
+void ipc_xpc_set_invalidated_handler(xpc_connection_t conn, xpc_handler_t handler);
+
+/* launchd plist 运行时生成（MachServices + ProgramArguments 指向 helper 绝对路径）。 */
+int ipc_xpc_write_launchd_plist(const char *plist_path, const char *service_name,
+                                const char *helper_arg0, const char *helper_arg1,
+                                const char *helper_arg2);
+
+/* launchctl bootstrap gui/$(id -u)；成功返回 0。 */
+int ipc_xpc_launchctl_bootstrap_gui(const char *plist_path);
+/* launchctl bootout 清理（幂等，失败不视为错误）。 */
+void ipc_xpc_launchctl_bootout_gui(const char *service_name);
+
+#endif /* IPC_LAB_XPC_SERVICE_H */
