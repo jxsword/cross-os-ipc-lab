@@ -236,6 +236,43 @@
 - `ncalrpc` 的字符串/数组参数封送双进程验证通过；其他本机协议序列按 P2 探针规则记录为 SKIP。
 - COM LocalServer 的可测部分（MIDL 代理/存根、HKCU 注册、服务端类对象注册与 IClassFactory）全部验证；跨进程激活受环境限制 SKIP 并记录 HRESULT。
 
+## 8. Phase 7 实测结果：文件系统/注册表交换、遗留与能力探针（M12、M15、M16）
+
+结果日期：2026-12-25。`test_filesystem_ipc`、`test_registry_ipc`、`test_probes` 在 Debug + Release + Ninja 下通过（20/20，剪贴板默认 SKIP）。
+
+### 8.1 M12 文件系统交换（`test_filesystem_ipc`）
+
+| 子项 | 实测结果 |
+|---|---|
+| 互斥写与共享冲突 | 写入含中文载荷并读回一致；独占共享模式（`dwShare=0`）下第二个写者打开失败（实测错误码记录），共享模式互斥语义验证通过 |
+| `LockFileEx` 探针 | **本机 `LockFileEx` 调用即访问违例（0xC0000005）**（C:/E: 盘均复现，spike 独立验证，疑似过滤驱动）；探针在子进程中运行，捕获 AV 后以 SKIP 记录，不崩溃测试进程 |
+| 原子替换 | `MoveFileExW(MOVEFILE_REPLACE_EXISTING\|WRITE_THROUGH)` 原子替换后读回内容一致 |
+| 目录变化通知 | 子进程 `ReadDirectoryChangesW`（重叠 I/O）监听，父进程创建 `new.bin` 后子进程回报文件名；`FindFirstChangeNotificationW` 粗粒度通知按探针记录（SKIP/记录） |
+
+### 8.2 M12 注册表交换（`test_registry_ipc`）
+
+| 子项 | 实测结果 |
+|---|---|
+| HKCU 沙箱 + 通知 | 父进程创建 `HKCU\Software\IPCLab\Reg_<唯一名>` 并播种初值；子进程 `RegOpenKeyExW(KEY_NOTIFY)` + `RegNotifyChangeKeyValue(REG_NOTIFY_CHANGE_LAST_SET)` 注册后，父进程写 3 轮新值（111/222/333），每轮子进程被唤醒（退出码 0）；最终读回 333 一致；`RegDeleteTreeW` 清理 |
+| 竞态处理 | 实测发现：父进程写值早于子进程注册通知时会漏通知（注册前变更不触发），spawn/re-arms 后 `Sleep(400)` 等注册完成再写，测试稳定通过 |
+
+### 8.3 M15 遗留/能力探针 + M16 异步等待（`test_probes`）
+
+| 探针 | 实测结果 |
+|---|---|
+| Network DDE | `nddeapi.dll` 可加载（存在），但 Network DDE 官方已弃用/不实现（记录） |
+| Remote Mailslots | `\\localhost\mailslot\...` 远程路径被拒绝（实测错误码记录），与“已弃用/默认禁用”一致；未启用 SMB1 |
+| AppContainer/包标识 | `GetCurrentPackageFullName` = `APPMODEL_ERROR_NO_PACKAGE`（15700）：无包标识，完整 UWP App Services 不适用；Session 1 |
+| MSMQ | `msmq.dll` 不可加载（实测错误码记录）：可选组件未安装 |
+| 令牌/会话 | elevated=0、elevation_type=3、session=1、privileges=6、SeCreateGlobal=0/0、SeImpersonate=0/0 |
+| M16 异步等待 | `WaitForMultipleObjects`（事件+计时器）按序唤醒；`RegisterWaitForSingleObject` 场景完成 |
+
+### 8.4 Phase 7 结论
+
+- 文件系统（共享模式互斥、原子替换、目录通知）与注册表（HKCU 沙箱 + `RegNotifyChangeKeyValue`）双进程交换验证通过；`LockFileEx` 本机 AV 以探针 SKIP 记录。
+- 全部遗留/能力探针输出机器可读结果；已知不可用项（Remote Mailslots、Network DDE 实现、包标识、MSMQ）按实测记录，不判失败。
+
+
 
 
 

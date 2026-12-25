@@ -99,6 +99,11 @@ include(cmake/ui.cmake)
 include(cmake/com.cmake)
 
 # ---------------------------------------------------------------------------
+# Phase 7: filesystem/registry exchange, probes, async waits (M12, M15, M16)
+# ---------------------------------------------------------------------------
+include(cmake/fs.cmake)
+
+# ---------------------------------------------------------------------------
 # Phase 1 toolchain / API feasibility spike
 # ---------------------------------------------------------------------------
 ipc_lab_add_test(test_toolchain_spike
