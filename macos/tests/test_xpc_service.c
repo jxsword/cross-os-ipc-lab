@@ -32,6 +32,15 @@ static void ipc_xpc_peer_event_fn(xpc_object_t event)
     if (event == NULL || xpc_get_type(event) != XPC_TYPE_DICTIONARY) {
         return;
     }
+    /* 失效经错误字典送达（XPC_ERROR_CONNECTION_INVALIDATED） */
+    {
+        const char *err = xpc_dictionary_get_string(event, XPC_ERROR_KEY);
+
+        if (err != NULL && strcmp(err, XPC_ERROR_CONNECTION_INVALIDATED) == 0) {
+            atomic_store(&g_ctx.got_invalidated, 1);
+            return;
+        }
+    }
     {
         const char *kind = xpc_dictionary_get_string(event, "kind");
 
@@ -52,20 +61,16 @@ static void ipc_xpc_peer_event_fn(xpc_object_t event)
     atomic_store(&g_ctx.got_message, 1);
 }
 
-static void ipc_xpc_peer_invalidated_fn(xpc_object_t event)
-{
-    (void)event;
-    atomic_store(&g_ctx.got_invalidated, 1);
-}
-
 static void ipc_xpc_listener_event_fn(xpc_object_t event)
 {
     if (event == NULL || xpc_get_type(event) != XPC_TYPE_CONNECTION) {
         return;
     }
     g_peer = (xpc_connection_t)xpc_retain(event);
-    xpc_connection_set_event_handler(g_peer, ipc_xpc_peer_event_fn);
-    xpc_connection_set_invalidated_handler(g_peer, ipc_xpc_peer_invalidated_fn);
+    /* handler 类型为 block（XPC C API 强制）；块内转发纯 C 分发函数 */
+    xpc_connection_set_event_handler(g_peer, ^(xpc_object_t ev) {
+        ipc_xpc_peer_event_fn(ev);
+    });
     xpc_connection_resume(g_peer);
 }
 
@@ -104,7 +109,9 @@ static void test_xpc_launchd_roundtrip(void)
             IPC_ASSERT(0 && "listener create failed");
             return;
         }
-        xpc_connection_set_event_handler(listener, ipc_xpc_listener_event_fn);
+        xpc_connection_set_event_handler(listener, ^(xpc_object_t event) {
+            ipc_xpc_listener_event_fn(event);
+        });
         xpc_connection_resume(listener);
 
         /* helper 由 launchd 拉起；等消息到达（15s） */

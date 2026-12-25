@@ -21,9 +21,9 @@ xpc_connection_t ipc_xpc_create_client(const char *service_name);
 int ipc_xpc_send_with_reply(xpc_connection_t conn, xpc_object_t message,
                             xpc_object_t *reply_out, unsigned timeout_ms);
 
-/* 连接失效回调注册。 */
+/* 注册事件处理器（block；失效经事件处理器以 XPC_ERROR_CONNECTION_INVALIDATED
+ * 错误字典送达，无独立失效回调）。 */
 void ipc_xpc_set_event_handler(xpc_connection_t conn, xpc_handler_t handler);
-void ipc_xpc_set_invalidated_handler(xpc_connection_t conn, xpc_handler_t handler);
 
 /* launchd plist 运行时生成（MachServices + ProgramArguments 指向 helper 绝对路径）。 */
 int ipc_xpc_write_launchd_plist(const char *plist_path, const char *service_name,

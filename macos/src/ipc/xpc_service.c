@@ -7,7 +7,15 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-/* 同步 reply 等待（纯 C：静态持有 + 信号量，测试流单线程） */
+/*
+ * 偏离说明（纯 C17 例外）：XPC C API 的 handler 类型 xpc_handler_t 即 block
+ * （Clang C 扩展：`void (^)(xpc_object_t)`），无函数指针路径；本文件是唯一使用
+ * block 的编译单元（非 C++、非第三方库，Apple 系统框架 API 强制要求）。
+ * 连接失效不经独立回调，而是经事件处理器以 XPC_ERROR_CONNECTION_INVALIDATED
+ * 错误字典送达（不存在 xpc_connection_set_invalidated_handler）。
+ */
+
+/* 同步 reply 等待（静态持有 + 信号量，测试流单线程） */
 static xpc_object_t g_reply_holder = NULL;
 static dispatch_semaphore_t g_reply_sem = NULL;
 
@@ -46,7 +54,10 @@ int ipc_xpc_send_with_reply(xpc_connection_t conn, xpc_object_t message,
             return -1;
         }
     }
-    xpc_connection_send_message_with_reply(conn, message, NULL, ipc_xpc_reply_handler);
+    xpc_connection_send_message_with_reply(conn, message, NULL,
+                                           ^(xpc_object_t reply) {
+                                               ipc_xpc_reply_handler(reply);
+                                           });
     dispatch_semaphore_wait(g_reply_sem,
                            dispatch_time(DISPATCH_TIME_NOW, (int64_t)timeout_ms * 1000000));
     if (g_reply_holder != NULL && reply_out != NULL) {
@@ -58,11 +69,6 @@ int ipc_xpc_send_with_reply(xpc_connection_t conn, xpc_object_t message,
 void ipc_xpc_set_event_handler(xpc_connection_t conn, xpc_handler_t handler)
 {
     xpc_connection_set_event_handler(conn, handler);
-}
-
-void ipc_xpc_set_invalidated_handler(xpc_connection_t conn, xpc_handler_t handler)
-{
-    xpc_connection_set_invalidated_handler(conn, handler);
 }
 
 int ipc_xpc_write_launchd_plist(const char *plist_path, const char *service_name,
