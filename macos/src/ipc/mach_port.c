@@ -310,7 +310,12 @@ int ipc_mach_dead_name_wait(mach_port_t notify_recv, mach_port_name_t *dead_name
     }
     ipc_out("[PROBE] dead_name_wait got msg: id=0x%x bits=0x%x size=%u\n",
             (unsigned)m.head.msgh_id, (unsigned)m.head.msgh_bits, (unsigned)m.head.msgh_size);
-    if (m.head.msgh_id != MACH_NOTIFY_DEAD_NAME) {
+    /* mach_port_destroy 销毁 receive right 时内核发送 PORT_DELETED(0x41)/
+     * PORT_DESTROYED(0x42) 家族通知（CI 实证 id=0x41）；DEAD_NAME(0x45) 为 send right 消亡通知。
+     * 三者布局一致（header + not_port），统一提取。 */
+    if (m.head.msgh_id != MACH_NOTIFY_DEAD_NAME &&
+        m.head.msgh_id != MACH_NOTIFY_PORT_DELETED &&
+        m.head.msgh_id != MACH_NOTIFY_PORT_DESTROYED) {
         mach_msg_destroy(&m.head);
         errno = EPROTO;
         return -1;
