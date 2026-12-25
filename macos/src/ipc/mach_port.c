@@ -1,4 +1,5 @@
 #include "ipc_lab/mach_port.h"
+#include "ipc_lab/error.h"
 
 #include <string.h>
 
