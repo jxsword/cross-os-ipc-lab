@@ -1,0 +1,95 @@
+/*
+ * S1 步骤5: 公共库单元测试（对齐 win/ubuntu 的 test_common）。
+ *   - C17 标准与 UTF-8 字面量（wchar_t 为 4 字节 UTF-32）
+ *   - 唯一名生成（pid + 单调时钟 + 序号）
+ *   - 环境开关解析
+ *   - errno 格式化
+ *   - 自路径解析 / mkdtemp 目录 / posix_spawn 子进程
+ */
+#include "ipc_lab/common.h"
+#include "ipc_lab/error.h"
+#include "ipc_lab/harness.h"
+#include "ipc_lab/test.h"
+
+#include <string.h>
+
+static void test_c17_standard(void)
+{
+    IPC_ASSERT_MSG(__STDC_VERSION__ == 201710L,
+                   "unexpected __STDC_VERSION__: %ld", (long)__STDC_VERSION__);
+    IPC_ASSERT(strlen("中文测试") == 12); /* 4 CJK = 12 UTF-8 bytes */
+    IPC_ASSERT(sizeof(wchar_t) == 4); /* macOS wchar_t 为 4 字节 UTF-32（≠ win 的 2 字节） */
+}
+
+static void test_unique_names(void)
+{
+    char a[128];
+    char b[128];
+
+    ipc_make_unique_name(a, sizeof(a), "IPCLab");
+    ipc_make_unique_name(b, sizeof(b), "IPCLab");
+    IPC_ASSERT(a[0] != '\0');
+    IPC_ASSERT(strncmp(a, "IPCLab_", 7) == 0);
+    IPC_ASSERT(strcmp(a, b) != 0);
+}
+
+static void test_env_flag(void)
+{
+    IPC_ASSERT(ipc_env_flag("IPCLAB_DEFINITELY_NOT_SET_XYZ") == false);
+}
+
+static void test_errno_formatting(void)
+{
+    const char *s = ipc_format_errno(EACCES);
+
+    IPC_ASSERT(s != NULL && s[0] != '\0');
+    IPC_ASSERT(strstr(s, "13") != NULL);
+    IPC_ASSERT(ipc_format_last_errno() != NULL);
+}
+
+static void test_self_path_and_temp_dir(void)
+{
+    char path[IPC_LAB_PATH_MAX];
+    char dir[IPC_LAB_PATH_MAX];
+
+    IPC_ASSERT(ipc_self_path(path, sizeof(path)) == 0);
+    IPC_ASSERT(path[0] == '/');
+    IPC_ASSERT(ipc_create_temp_dir(dir, sizeof(dir), "Common") == 0);
+    IPC_ASSERT(strstr(dir, "Common") != NULL);
+    IPC_ASSERT(ipc_delete_tree(dir) == 0);
+    IPC_ASSERT(access(dir, F_OK) != 0);
+}
+
+static void test_child_spawn(void)
+{
+    char path[IPC_LAB_PATH_MAX];
+    char *argv[4];
+    ipc_child_process child;
+    int code = -1;
+
+    IPC_ASSERT(ipc_self_path(path, sizeof(path)) == 0);
+    argv[0] = path;
+    argv[1] = "--child";
+    argv[2] = "noop";
+    argv[3] = NULL;
+    IPC_ASSERT(ipc_child_spawn(NULL, argv, &child) == 0);
+    IPC_ASSERT_MSG(ipc_child_wait(&child, 30000, &code) == 0,
+                   "wait failed: %s", ipc_format_last_errno());
+    IPC_ASSERT(code == 0);
+}
+
+static const ipc_test_case g_cases[] = {
+    {"c17_standard", test_c17_standard},
+    {"unique_names", test_unique_names},
+    {"env_flag", test_env_flag},
+    {"errno_formatting", test_errno_formatting},
+    {"self_path_and_temp_dir", test_self_path_and_temp_dir},
+    {"child_spawn", test_child_spawn},
+};
+
+int main(int argc, char **argv)
+{
+    ipc_test_init("test_common", argc, argv);
+    ipc_test_run_cases(g_cases, IPC_ARRAYSIZE(g_cases));
+    return ipc_test_finish();
+}

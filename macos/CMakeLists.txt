@@ -68,6 +68,25 @@ ipc_lab_add_test(test_toolchain_spike
 )
 
 # ---------------------------------------------------------------------------
+# S1 步骤5: 合规与探针（test_common 单元 + check_pure_c 合规扫描）
+# ---------------------------------------------------------------------------
+ipc_lab_add_test(test_common
+  TIMEOUT 30
+  LABELS "ipc;unit"
+  SOURCES tests/test_common.c
+)
+
+add_test(NAME check_pure_c
+  COMMAND bash "${IPC_LAB_ROOT}/scripts/check-pure-c.sh"
+)
+set_tests_properties(check_pure_c PROPERTIES LABELS "unit" TIMEOUT 60)
+
+add_test(NAME probe_sdk_apis
+  COMMAND bash "${IPC_LAB_ROOT}/scripts/probe-sdk-apis.sh"
+)
+set_tests_properties(probe_sdk_apis PROPERTIES LABELS "unit" TIMEOUT 120)
+
+# ---------------------------------------------------------------------------
 # S1 步骤2: BSD 批量 (M05 pipe/FIFO、M06 AF_UNIX、M07 SysV SHM+XSI sem、M08 POSIX shm)
 # ---------------------------------------------------------------------------
 include(cmake/bsd.cmake)
