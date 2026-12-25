@@ -303,9 +303,12 @@ int ipc_mach_dead_name_wait(mach_port_t notify_recv, mach_port_name_t *dead_name
     memset(&m, 0, sizeof(m));
     kr = ipc_mach_msg_recv_raw(&m.head, (mach_msg_size_t)sizeof(m), notify_recv, timeout_ms);
     if (kr != KERN_SUCCESS) {
+        ipc_out("[PROBE] dead_name_wait kr=0x%x (%s)\n", (unsigned)kr, ipc_format_last_errno());
         errno = (int)kr;
         return -1;
     }
+    ipc_out("[PROBE] dead_name_wait got msg: id=0x%x bits=0x%x size=%u\n",
+            (unsigned)m.head.msgh_id, (unsigned)m.head.msgh_bits, (unsigned)m.head.msgh_size);
     if (m.head.msgh_id != MACH_NOTIFY_DEAD_NAME) {
         mach_msg_destroy(&m.head);
         errno = EPROTO;
