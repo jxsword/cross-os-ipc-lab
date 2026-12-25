@@ -1,4 +1,5 @@
 #include "ipc_lab/probes.h"
+#include "ipc_lab/posix_shm.h"
 
 #include <sys/socket.h>
 #include <sys/un.h>
