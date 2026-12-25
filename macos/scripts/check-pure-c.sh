@@ -10,8 +10,11 @@ STATUS=0
 fail() { echo "[FAIL] $*"; STATUS=1; }
 pass() { echo "[PASS] $*"; }
 
-# Collect source tree excluding build output.
-mapfile -t FILES < <(find "$ROOT" \( -name build -o -name 'build-*' -o -name 'build_*' \) -prune -o -type f -print)
+# Collect source tree excluding build output.（while-read 收集，兼容无 mapfile 的旧 bash）
+FILES=()
+while IFS= read -r f; do
+    FILES+=("$f")
+done < <(find "$ROOT" \( -name build -o -name 'build-*' -o -name 'build_*' \) -prune -o -type f -print)
 
 # 1. No C++ source or header files.
 CPLUSPLUS=()
