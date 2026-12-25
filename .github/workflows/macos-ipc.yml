@@ -1,0 +1,43 @@
+name: macos-ipc
+on:
+  push:
+    branches: [macos]
+    paths: ["macos/**", ".github/workflows/macos-ipc.yml"]   # docs/** 提交不触发，省分钟
+  pull_request:
+    branches: [macos]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-ipc-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Environment
+        run: |
+          sw_vers; xcodebuild -version; clang --version
+          cmake --version || brew install cmake
+      - name: Configure
+        run: cmake -S macos -B macos/build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build macos/build --parallel
+      - name: Test
+        run: ctest --test-dir macos/build --output-on-failure
+  sanitizer:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure (ASan+UBSan)
+        run: cmake -S macos -B macos/build -DCMAKE_BUILD_TYPE=Debug -DIPC_LAB_SANITIZE=address,undefined
+      - name: Build
+        run: cmake --build macos/build --parallel
+      - name: Test
+        run: ctest --test-dir macos/build --output-on-failure

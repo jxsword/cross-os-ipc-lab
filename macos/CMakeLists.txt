@@ -1,0 +1,66 @@
+cmake_minimum_required(VERSION 3.25)
+
+project(cross_os_ipc_lab_macos LANGUAGES C)
+
+# C17 严格模式；BSD/POSIX API 由 _DARWIN_C_SOURCE 暴露（见 cmake/compiler_checks.cmake）。
+set(CMAKE_C_STANDARD 17)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
+option(IPC_LAB_SANITIZE "Enable AddressSanitizer + UndefinedBehaviorSanitizer" OFF)
+option(IPC_LAB_ENABLE_BENCH "Enable S2 M16 benchmark targets" OFF)
+
+include(CTest)
+include(cmake/compiler_checks.cmake)
+
+set(IPC_LAB_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
+set(IPC_LAB_TEST_TIMEOUT 60)
+
+# ---------------------------------------------------------------------------
+# Helper: register an IPC lab test executable in CTest.
+# Usage: ipc_lab_add_test(<name> [TIMEOUT <sec>] [LABELS "a;b"] [SERIAL] SOURCES ... [LIBS ...])
+# ---------------------------------------------------------------------------
+function(ipc_lab_add_test target)
+  cmake_parse_arguments(ARG "SERIAL" "TIMEOUT" "LABELS;SOURCES;LIBS" ${ARGN})
+  if(NOT ARG_TIMEOUT)
+    set(ARG_TIMEOUT ${IPC_LAB_TEST_TIMEOUT})
+  endif()
+  add_executable(${target} ${ARG_SOURCES})
+  target_link_libraries(${target} PRIVATE ipc_common)
+  if(ARG_LIBS)
+    target_link_libraries(${target} PRIVATE ${ARG_LIBS})
+  endif()
+  ipc_lab_apply_c_flags(${target})
+  add_test(NAME ${target} COMMAND $<TARGET_FILE:${target}>)
+  set_tests_properties(${target} PROPERTIES
+    SKIP_RETURN_CODE 77
+    TIMEOUT ${ARG_TIMEOUT}
+  )
+  if(ARG_LABELS)
+    set_tests_properties(${target} PROPERTIES LABELS "${ARG_LABELS}")
+  endif()
+  if(ARG_SERIAL)
+    set_tests_properties(${target} PROPERTIES RUN_SERIAL TRUE)
+  endif()
+endfunction()
+
+# ---------------------------------------------------------------------------
+# Common library (S1 M10): error formatting / output / unique names / harness
+# ---------------------------------------------------------------------------
+add_library(ipc_common STATIC
+  src/common/error.c
+  src/common/common.c
+  src/common/test.c
+  src/common/harness.c
+)
+target_include_directories(ipc_common PUBLIC "${IPC_LAB_ROOT}/include")
+ipc_lab_apply_c_flags(ipc_common)
+
+# ---------------------------------------------------------------------------
+# S1 步骤1: toolchain / 基础能力 spike
+# ---------------------------------------------------------------------------
+ipc_lab_add_test(test_toolchain_spike
+  TIMEOUT 120
+  LABELS "ipc;unit"
+  SOURCES tests/test_toolchain_spike.c
+)
