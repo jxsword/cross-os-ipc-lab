@@ -10,6 +10,7 @@
 > - v0.2：补充“账户属于本地管理员组、可手动确认 UAC 提权”的环境事实；新增管理员权限需求分级、提权专项测试设计（`test_elevated`，单次 UAC）与文档审核项 D8（`Global\` 权限按对象类型区分）。
 > - v1.0：用户确认所有决策项均采纳推荐，详见第 12 节“已确认决策记录”；本文件转为实施基线，不再有待确认项。
 > - v1.0.1（复审）：明确每个机制独立测试 exe（自启动 `--child` 双进程）+ 单一 `ipc_demo.exe` 演示；统一 D1–D8 文档修正为正式开发首个独立文档 commit；明确 `test_elevated` 固定注册到 CTest；复审结论：无待决策的阻断项。
+> - v1.0.2（构建目录迁移）：构建目录从工作区根目录 `build/win` 迁移至 `win/` 子目录内（`win/build`、`win/build-ninja`），与“win 分支在 win/ 子目录构建执行”的约定一致；清理根目录 spike 阶段遗留的 `.obj` 中间产物。
 
 > 本文件只描述工程规划、验证矩阵、阶段划分与已确认决策；当前提交仅包含分支创建和本计划文件，不包含 CMake、源码、测试代码或对原调研文档的修改。
 
@@ -32,7 +33,7 @@
 
 ### 1.1 对构建方案的含义
 
-1. CMake 顶层工程放在 `win/CMakeLists.txt`，配置时 `-S win -B build/win`；`build/` 已被根 `.gitignore` 忽略。
+1. CMake 顶层工程放在 `win/CMakeLists.txt`，配置时 `-S win -B win/build`；构建目录位于 `win/` 子目录内（`win/build`、`win/build-ninja`），根 `.gitignore` 的 `build/`、`build-*/`、`*.obj` 模式同样覆盖 `win/` 子目录内的构建产物。
 2. 主推 `Visual Studio 18 2026` 生成器（无需手动进入开发者命令行），同时验证 `Ninja` 生成器可用；提供 `CMakePresets.json` 固化 Debug/Release 两套配置。
 3. MSVC 下使用 `/std:c17`、`/utf-8`、`/W4`；定义 `UNICODE`、`_UNICODE`、`WIN32_LEAN_AND_MEAN`、`NOMINMAX`。不关闭安全警告；避免使用仅 C++ 可用的头/语法。
 4. 每个机制独立静态库 + 独立测试可执行文件，避免单个模块失败阻塞全部构建；仅为运行时所需系统库设置 `target_link_libraries`（如 `kernel32`、`user32`、`gdi32`、`advapi32`、`ws2_32`、`rpcrt4`、`userenv`、`secur32`、`shell32`、`ole32`、`oleaut32`、`uuid` 等）。
@@ -128,9 +129,9 @@
 ### 4.4 完成定义（Definition of Done）
 
 - [ ] `win/` 下仅含纯 C17 源文件（`.c`/`.h`），无 C++ 源文件、无 C++ 库/第三方库依赖。
-- [ ] `cmake -S win -B build/win -G "Visual Studio 18 2026" -A x64` 配置成功；Debug 与 Release 均可用 MSVC 19.50 / v14.50 构建。
+- [ ] `cmake -S win -B win/build -G "Visual Studio 18 2026" -A x64` 配置成功；Debug 与 Release 均可用 MSVC 19.50 / v14.50 构建。
 - [ ] 所有纳入的机制均有对应实现模块、跨进程测试（或明确的环境探针/跳过原因）和命令行演示入口。
-- [ ] `ctest --test-dir build/win -C Debug --output-on-failure` 默认（未提升、未设置 `IPC_LAB_ALLOW_ELEVATION`）无 FAIL；因环境限制的测试以 CTest SKIP 退出码 77 明确报告，不伪造通过。
+- [ ] `ctest --test-dir win/build -C Debug --output-on-failure` 默认（未提升、未设置 `IPC_LAB_ALLOW_ELEVATION`）无 FAIL；因环境限制的测试以 CTest SKIP 退出码 77 明确报告，不伪造通过。
 - [ ] 设置 `IPC_LAB_ALLOW_ELEVATION=1` 并在用户手动确认 UAC 后，运行 `test_elevated`（`-L elevated`）通过其中适用的提权子项，或记录明确 SKIP 原因。
 - [ ] 测试结束后无残留临时目录、命名对象（含 `Global\` 对象）、HKCU 注册表项、AF_UNIX socket 文件、子进程。
 - [ ] `win/RESULTS.md` 记录环境、每机制结果、实际错误码、权限/提权前后差异、限制与当前 Windows 版本适用结论；`win/README.md` 记录构建/运行/测试参数及 UAC 提权操作说明。
@@ -305,10 +306,10 @@ win/
 - 所有源文件 UTF-8（`.editorconfig` 要求 LF/UTF-8）；`/utf-8` 确保中文注释和错误消息编码一致；项目内输出采用宽字符 API 与 `WideCharToMultiByte`/`WriteConsoleW` 封装，避免控制台代码页乱码。
 - 编译器警告：`/W4`；对未使用参数用 `(void)param` 或规范化的宏处理；不全局 `/WX`，但对新代码逐步清零警告。可选在 Release 构建启用 `/analyze` 作为报告项，不作为默认阻塞。
 - 配置：
-  - 默认：`cmake -S win -B build/win -G "Visual Studio 18 2026" -A x64`
-  - 构建：`cmake --build build/win --config Debug`
-  - 测试：`ctest --test-dir build/win -C Debug --output-on-failure`
-  - 可选 Ninja：在 `VsDevCmd.bat -arch=x64` 环境执行 `cmake -S win -B build/win-ninja -G Ninja -DCMAKE_BUILD_TYPE=Debug && cmake --build build/win-ninja`
+  - 默认：`cmake -S win -B win/build -G "Visual Studio 18 2026" -A x64`
+  - 构建：`cmake --build win/build --config Debug`
+  - 测试：`ctest --test-dir win/build -C Debug --output-on-failure`
+  - 可选 Ninja：在 `VsDevCmd.bat -arch=x64` 环境执行 `cmake -S win -B win/build-ninja -G Ninja -DCMAKE_BUILD_TYPE=Debug && cmake --build win/build-ninja`
 - CMake 脚本中为每个 MIDL 目标生成文件建立依赖，生成目录放构建树，避免污染源码树。
 - 连接器明确使用系统库；不设置 `CMAKE_CXX_*`，不链接 C++ 运行库；MSVC C 编译目标默认使用 `/MDd`（Debug）或 `/MD`（Release），确保只有 C 运行时。
 
@@ -362,7 +363,7 @@ win/
 - Worker 执行范围（严格限定）：验证提升令牌与特权状态 → `Global\` 命名 file-mapping 创建/打开/关闭/清理 → 命名管道双进程中调用 `ImpersonateNamedPipeClient`、读取模拟令牌的 `TokenUser` 与当前客户端用户 SID 对照、调用 `RevertToSelf` → 若非提升下 `CreateAppContainerProfile` 返回 `E_ACCESSDENIED`，提权后重试创建/删除临时 profile。全局 symbolic link 仅作文档说明，不进入 Worker 自动测试；不安装服务、不写 `HKLM`、不改防火墙/系统策略。
 - 超时与防挂死：worker 只运行非交互、有界等待的子测试并自行创建 Job Object 管理子进程；父进程有等待超时与结果文件哨兵检查，worker 内同样有 watchdog/超时退出，确保取消或超时不会留下提升的后台进程。
 - 结果透传：worker 将结构化结果写入结果文件（`PASS/FAIL/SKIP` + 错误码）并以退出码反映结果；父进程等待结束后读取日志、输出摘要，并将 worker 退出码（失败为 1，全跳过为 77）回传给 CTest。
-- 运行命令：`$env:IPC_LAB_ALLOW_ELEVATION='1'; ctest --test-dir build/win -C Debug -L elevated --output-on-failure`。`test_elevated` 固定注册到 CTest（标签 `elevated`），但默认未设置开关时只显示 SKIP，不弹 UAC。
+- 运行命令：`$env:IPC_LAB_ALLOW_ELEVATION='1'; ctest --test-dir win/build -C Debug -L elevated --output-on-failure`。`test_elevated` 固定注册到 CTest（标签 `elevated`），但默认未设置开关时只显示 SKIP，不弹 UAC。
 
 ---
 
@@ -485,7 +486,7 @@ win/
   - `legacy` / `probe`：已弃用机制/环境探测
   - `elevated`：`test_elevated` 提权专项，默认未设置开关时 SKIP 77；设置 `IPC_LAB_ALLOW_ELEVATION=1` 后单次 UAC 运行
 - 每个测试设置 `TIMEOUT`（默认 60s；GUI/COM 120s；`test_elevated` 180s）与 `SKIP_RETURN_CODE 77`；需要独占的测试 `RUN_SERIAL TRUE`（`test_elevated` 必须串行，避免多次 UAC 弹窗）。
-- 默认运行：`ctest --test-dir build/win -C Debug --output-on-failure`（不弹 UAC；`test_elevated` 显示 SKIP）；可按标签运行：`-L cross-process`、`-LE manual`、`-L elevated` 等。
+- 默认运行：`ctest --test-dir win/build -C Debug --output-on-failure`（不弹 UAC；`test_elevated` 显示 SKIP）；可按标签运行：`-L cross-process`、`-LE manual`、`-L elevated` 等。
 - 剪贴板默认跳过：`test_clipboard_ipc` 内检查 `IPC_LAB_ALLOW_CLIPBOARD=1` 与交互桌面；未设置直接返回 77 并打印原因。
 
 ### 9.2 环境门控（自动 SKIP 规则）
@@ -549,7 +550,7 @@ win/
 2. **剪贴板测试策略**：保留在 CTest 中，默认跳过（退出码 77）；仅当设置 `IPC_LAB_ALLOW_CLIPBOARD=1` 时运行，不改为纯手动演示。文档/README 需显著警告其会清空当前用户剪贴板。
 3. **调研文档 D1–D8**：全部采纳。正式开发后按第 11 节以独立文档 commit 修改 `docs/Windows-IPC机制调研.md`，包含 D4（Mailslot 伪文件表述）、D5（内部符号标注）、D7（版本矩阵表头可读性）与 D8（`Global\` 权限按对象类型区分）。
 4. **管理员/UAC 策略**：默认套件保持非提升、不弹 UAC；需要管理员的实验集中在 `test_elevated`，仅在 `IPC_LAB_ALLOW_ELEVATION=1` 时由用户手动确认单次 UAC 后运行。提权范围限定为：`Global\` file-mapping 创建、`ImpersonateNamedPipeClient`（模拟客户端并恢复）、非提升返回 `E_ACCESSDENIED` 时重试 `CreateAppContainerProfile`。不纳入 Windows 服务/Session 0、`HKLM` 写入、Windows 防火墙规则或其他系统级配置修改。
-5. **构建与目录**：CMake 顶层放在 `win/CMakeLists.txt`，构建目录使用根目录 `build/win/`；演示程序采用统一的角色化 `apps/ipc_demo.c`（按 `--mechanism` 选择子机制），不要求每个模块单独产出独立演示 exe。
+5. **构建与目录**：CMake 顶层放在 `win/CMakeLists.txt`，构建目录使用 `win/` 子目录内的 `win/build`（VS Debug/Release）与 `win/build-ninja`（Ninja），不污染工作区根目录；演示程序采用统一的角色化 `apps/ipc_demo.c`（按 `--mechanism` 选择子机制），不要求每个模块单独产出独立演示 exe。
 6. **正式开发门控**：本计划确认后仍未开始编码；必须等待用户明确发送【正式开发】指令后，才创建 CMake/源码/测试并开始 Phase 1。在此之前不修改 `docs/Windows-IPC机制调研.md`。
 7. **复审结论（v1.0.1）**：无待用户决策的阻断项。Phase 1 的 MIDL + 纯 C17（RPC `ncalrpc` 与 COM 代理/存根）spike 属于技术可行性闸门；仅在出现阻塞时才向用户提交替代方案供决策，不阻断当前等待/启动正式开发。`test_elevated` 实际运行需要用户确认一次 UAC，但这由开关控制，不构成默认测试阻断。
 

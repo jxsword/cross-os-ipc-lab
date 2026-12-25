@@ -21,7 +21,7 @@
 
 ## 2. Phase 1 工具链 / API 可行性闸门
 
-结果日期：2026-12-25。以下结果由 `ctest --test-dir build/win -C Debug --output-on-failure`（以及 Release、Ninja 构建）实测得到。
+结果日期：2026-12-25。以下结果由 `ctest --test-dir win/build -C Debug --output-on-failure`（以及 Release、Ninja 构建）实测得到。
 
 ### 2.1 构建矩阵
 
@@ -29,7 +29,7 @@
 |---|---|---|---|
 | Visual Studio 18 2026 x64 / Debug | 通过 | 4/4 通过 | `test_common`、`test_toolchain_spike`、`test_rpc_ncalrpc`、`check_pure_c` |
 | Visual Studio 18 2026 x64 / Release | 通过 | 4/4 通过 | 同上 |
-| Ninja / Debug（`vcvars64.bat` 环境） | 通过 | 4/4 通过 | 构建目录 `build/win-ninja/` |
+| Ninja / Debug（`vcvars64.bat` 环境） | 通过 | 4/4 通过 | 构建目录 `win/build-ninja/` |
 
 ### 2.2 公共库与纯 C 验证（`test_common`）
 
@@ -319,6 +319,7 @@
 - 无残留命名管道/邮件槽/`Global\` 对象（测试使用唯一名并在退出时关闭句柄）；无残留子进程（Job Object `KILL_ON_JOB_CLOSE` 兜底）。
 - `check_pure_c.ps1` 通过：无 C++ 源文件、CMake 未启用 CXX、无白名单外系统库。
 - 修复记录：`IPC_SKIP` 宏内 `return` 会跳过用例的 `cleanup` 出口（曾导致 `%TEMP%\ipc-lab-fs*` 与 HKCU 注册键泄漏），相关 SKIP 路径已改为 `ipc_test_skip(...); goto cleanup` 单出口清理。
+- 构建目录迁移（2026-12-25）：构建目录由工作区根目录 `build/win`、`build/win-ninja` 迁移至 `win/` 子目录内 `win/build`、`win/build-ninja`，与“win 分支在 win/ 子目录构建执行”的约定一致；清理根目录 spike 阶段遗留的 10 个 `.obj` 中间产物（`comclient*.obj`、`fspike.obj`、`qpipe.obj` 等）。迁移后三套构建（VS Debug / VS Release / Ninja）CTest 全部 20/20 通过，残留检查与迁移前一致（temp/HKCU/COM/进程均为 0）。
 
 ### 9.5 已知限制与待验证项
 

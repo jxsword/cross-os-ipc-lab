@@ -16,31 +16,31 @@
 
 ```powershell
 # 主推：Visual Studio 18 2026 生成器（Debug）
-cmake -S win -B build/win -G "Visual Studio 18 2026" -A x64
-cmake --build build/win --config Debug
+cmake -S win -B win/build -G "Visual Studio 18 2026" -A x64
+cmake --build win/build --config Debug
 
 # Release
-cmake --build build/win --config Release
+cmake --build win/build --config Release
 
 # 备选：Ninja（需在开发者命令行环境）
 call D:\VS2026\VC\Auxiliary\Build\vcvars64.bat
-cmake -S win -B build/win-ninja -G Ninja -DCMAKE_BUILD_TYPE=Debug
-cmake --build build/win-ninja
+cmake -S win -B win/build-ninja -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build win/build-ninja
 ```
 
-MIDL 生成的存根/代理代码全部落在构建目录 `build/win/generated/`，不污染源码树。
+MIDL 生成的存根/代理代码全部落在构建目录 `win/build/generated/`，不污染源码树。
 
 ## 测试
 
 ```powershell
 # 默认（非提升、不弹 UAC；剪贴板测试与提权套件按开关跳过）
-ctest --test-dir build/win -C Debug --output-on-failure
+ctest --test-dir win/build -C Debug --output-on-failure
 
 # 剪贴板（会清空当前用户剪贴板，需显式确认）
-$env:IPC_LAB_ALLOW_CLIPBOARD='1'; ctest --test-dir build/win -C Debug -R test_clipboard_ipc; Remove-Item Env:\IPC_LAB_ALLOW_CLIPBOARD
+$env:IPC_LAB_ALLOW_CLIPBOARD='1'; ctest --test-dir win/build -C Debug -R test_clipboard_ipc; Remove-Item Env:\IPC_LAB_ALLOW_CLIPBOARD
 
 # 提权套件（会弹一次 UAC；仅 Global\ file-mapping、命名管道模拟、AppContainer profile）
-$env:IPC_LAB_ALLOW_ELEVATION='1'; ctest --test-dir build/win -C Debug -L elevated --output-on-failure; Remove-Item Env:\IPC_LAB_ALLOW_ELEVATION
+$env:IPC_LAB_ALLOW_ELEVATION='1'; ctest --test-dir win/build -C Debug -L elevated --output-on-failure; Remove-Item Env:\IPC_LAB_ALLOW_ELEVATION
 ```
 
 ### 标签
@@ -62,16 +62,16 @@ $env:IPC_LAB_ALLOW_ELEVATION='1'; ctest --test-dir build/win -C Debug -L elevate
 ## 演示
 
 ```powershell
-build\win\Debug\ipc_demo.exe sync
-build\win\Debug\ipc_demo.exe shared-memory
-build\win\Debug\ipc_demo.exe pipe
-build\win\Debug\ipc_demo.exe mailslot
-build\win\Debug\ipc_demo.exe tcp
-build\win\Debug\ipc_demo.exe unix
-build\win\Debug\ipc_demo.exe rpc
-build\win\Debug\ipc_demo.exe fs
-build\win\Debug\ipc_demo.exe registry
-build\win\Debug\ipc_demo.exe clipboard --allow-clipboard   # 会清空剪贴板
+win\build\Debug\ipc_demo.exe sync
+win\build\Debug\ipc_demo.exe shared-memory
+win\build\Debug\ipc_demo.exe pipe
+win\build\Debug\ipc_demo.exe mailslot
+win\build\Debug\ipc_demo.exe tcp
+win\build\Debug\ipc_demo.exe unix
+win\build\Debug\ipc_demo.exe rpc
+win\build\Debug\ipc_demo.exe fs
+win\build\Debug\ipc_demo.exe registry
+win\build\Debug\ipc_demo.exe clipboard --allow-clipboard   # 会清空剪贴板
 ```
 
 ## 覆盖矩阵（M01–M17）
