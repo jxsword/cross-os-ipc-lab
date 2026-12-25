@@ -187,7 +187,12 @@ static void test_dead_name_notification(void)
                    "dead_name_wait failed: %s", ipc_format_last_errno());
     IPC_ASSERT_MSG(dead == (mach_port_name_t)send, "dead name=%u expect %u",
                    (unsigned)dead, (unsigned)send);
-    IPC_ASSERT(mach_port_deallocate(mach_task_self(), notify) == KERN_SUCCESS);
+    /* notify 端口收到通知后状态特殊（send-once 已被消费），用 destroy 清理并断言 */
+    {
+        kern_return_t kr = mach_port_destroy(mach_task_self(), notify);
+
+        IPC_ASSERT_MSG(kr == KERN_SUCCESS, "notify destroy kr=%d", (int)kr);
+    }
 }
 
 static const ipc_test_case g_cases[] = {
