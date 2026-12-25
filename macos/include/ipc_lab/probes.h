@@ -30,4 +30,10 @@ void ipc_probe_sem_init_enosys(ipc_probe_result *out);
  * LOCAL_PEEREID/struct unpcbid 不存在（SDK 26 实证，调研档问题 #2 证据）。 */
 void ipc_probe_local_peercred(ipc_probe_result *out);
 
+/* 负向：SO_PEERCRED 宏在 macOS 不定义（Linux/FreeBSD 专属）。 */
+void ipc_probe_no_so_peercred(ipc_probe_result *out);
+
+/* 负向：AF_UNIX 抽象命名空间不可用（bind sun_path[0]=0 失败）。 */
+void ipc_probe_no_abstract_unix(ipc_probe_result *out);
+
 #endif /* IPC_LAB_PROBES_H */

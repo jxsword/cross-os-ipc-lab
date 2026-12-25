@@ -35,4 +35,7 @@ int ipc_posix_sem_post(sem_t *s);
 int ipc_posix_sem_close(sem_t *s);
 int ipc_posix_sem_unlink(const char *name);
 
+/* M10b 探针：sem_init 在 macOS 返回 ENOSYS（未命名信号量不支持）；rc 与 errno 经出参带回。 */
+int ipc_posix_sem_init_probe(int *out_errno);
+
 #endif /* IPC_LAB_POSIX_SHM_H */

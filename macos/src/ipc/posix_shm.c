@@ -154,4 +154,18 @@ int ipc_posix_sem_unlink(const char *name)
     return sem_unlink(name);
 }
 
+int ipc_posix_sem_init_probe(int *out_errno)
+{
+    sem_t s;
+    int rc;
+
+    if (out_errno == NULL) {
+        errno = EINVAL;
+        return -1;
+    }
+    rc = sem_init(&s, 0, 1); /* macOS 预期 ENOSYS：未命名信号量不支持 */
+    *out_errno = (rc != 0) ? errno : 0;
+    return rc;
+}
+
 #pragma clang diagnostic pop

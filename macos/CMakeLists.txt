@@ -69,3 +69,9 @@ ipc_lab_add_test(test_toolchain_spike
 # S1 步骤2: BSD 批量 (M05 pipe/FIFO、M06 AF_UNIX、M07 SysV SHM+XSI sem、M08 POSIX shm)
 # ---------------------------------------------------------------------------
 include(cmake/bsd.cmake)
+
+# ---------------------------------------------------------------------------
+# S1 步骤3: Mach/kqueue 批量 (M01、M09、M10b 负向探针)
+# ---------------------------------------------------------------------------
+include(cmake/mach.cmake)
+include(cmake/kqueue.cmake)
