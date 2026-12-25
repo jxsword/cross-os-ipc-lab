@@ -89,9 +89,13 @@ static void test_kq_machport_event(void)
     memset(&msg, 0, sizeof(msg));
     IPC_ASSERT(ipc_kq_add_machport(kq, recv, &msg, sizeof(msg)) == 0);
     IPC_ASSERT(ipc_kq_wait_event(kq, &ev, 100) == 0);
-    IPC_ASSERT(ipc_mach_send_simple(send, "kq-mach", 0) == 0);
+    IPC_ASSERT(ipc_mach_send_simple(send, "kq-mach", 5000) == 0);
     IPC_ASSERT(ipc_kq_wait_event(kq, &ev, 5000) == 1);
     IPC_ASSERT(ev.filter == EVFILT_MACHPORT && ev.ident == (uint64_t)recv);
+    /* 诊断：fflags=交付结果（MACH_MSG_SUCCESS=0），ext[1]=cpout 消息大小 */
+    ipc_out("[PROBE] kq-machport: fflags=0x%x ext0=%llu ext1=%llu data=%u msgh_size=%u\n",
+            (unsigned)ev.fflags, (unsigned long long)ev.ext[0], (unsigned long long)ev.ext[1],
+            (unsigned)ev.data, (unsigned)msg.head.msgh_size);
     /* 消息已由 kevent64 代收进注册缓冲，无需再 mach_msg */
     IPC_ASSERT_MSG(msg.head.msgh_id == IPC_MACH_SIMPLE_ID, "msgh_id=0x%x",
                    (unsigned)msg.head.msgh_id);

@@ -29,10 +29,12 @@ static void *server_thread(void *arg)
 
     for (i = 0; i < a->count; i++) {
         if (ipc_mach_recv_simple(a->recv, buf, sizeof(buf), 10000) != 0) {
+            ipc_out("[SERVER] recv %d failed: %s\n", i, ipc_format_last_errno());
             a->failed++;
             return NULL;
         }
         if (strncmp(buf, "msg-", 4) != 0) {
+            ipc_out("[SERVER] recv %d bad payload: %s\n", i, buf);
             a->failed++;
             return NULL;
         }
@@ -56,7 +58,8 @@ static void test_port_create_and_roundtrip_threads(void)
     IPC_ASSERT(pthread_create(&th, NULL, server_thread, &sa) == 0);
     for (i = 0; i < sa.count; i++) {
         snprintf(payload, sizeof(payload), "msg-%d", i);
-        IPC_ASSERT_MSG(ipc_mach_send_simple(send, payload, 0) == 0,
+        /* 默认 qlimit=5，发送带超时兜底防无限阻塞（满队列 + NONE-timeout 会挂死，CI 实证） */
+        IPC_ASSERT_MSG(ipc_mach_send_simple(send, payload, 5000) == 0,
                        "send %d failed: %s", i, ipc_format_last_errno());
     }
     IPC_ASSERT(pthread_join(th, NULL) == 0);
@@ -132,8 +135,8 @@ static void test_qlimit_q_full(void)
 
     IPC_ASSERT(ipc_mach_port_create_pair(&recv, &send) == 0);
     IPC_ASSERT(ipc_mach_port_set_qlimit(recv, 2) == 0);
-    IPC_ASSERT(ipc_mach_send_simple(send, "q1", 0) == 0);
-    IPC_ASSERT(ipc_mach_send_simple(send, "q2", 0) == 0);
+    IPC_ASSERT(ipc_mach_send_simple(send, "q1", 5000) == 0);
+    IPC_ASSERT(ipc_mach_send_simple(send, "q2", 5000) == 0);
     /* 满队列 + MACH_SEND_TIMEOUT：确定性行为（阻塞至超时 → MACH_SEND_TIMED_OUT）。
      * 注：macOS mach_msg 默认（MACH_MSG_TIMEOUT_NONE）满队列会无限阻塞——2026-12-25 CI 实证
      * （ctest 120s 超时被杀），故不做 NONE-timeout 满队列发送；MACH_SEND_Q_FULL /
@@ -146,7 +149,7 @@ static void test_qlimit_q_full(void)
     IPC_ASSERT(strcmp(buf, "q1") == 0);
     IPC_ASSERT(ipc_mach_recv_simple(recv, buf, sizeof(buf), 10000) == 0);
     IPC_ASSERT(strcmp(buf, "q2") == 0);
-    IPC_ASSERT(ipc_mach_send_simple(send, "q4", 0) == 0);
+    IPC_ASSERT(ipc_mach_send_simple(send, "q4", 5000) == 0);
 }
 
 static void test_send_timeout_full(void)
@@ -156,7 +159,7 @@ static void test_send_timeout_full(void)
 
     IPC_ASSERT(ipc_mach_port_create_pair(&recv, &send) == 0);
     IPC_ASSERT(ipc_mach_port_set_qlimit(recv, 1) == 0);
-    IPC_ASSERT(ipc_mach_send_simple(send, "t1", 0) == 0);
+    IPC_ASSERT(ipc_mach_send_simple(send, "t1", 5000) == 0);
     /* 满队列 + MACH_SEND_TIMEOUT：阻塞至超时返回 MACH_SEND_TIMED_OUT */
     IPC_ASSERT_MSG(ipc_mach_send_simple(send, "t2", 100) < 0 && errno == MACH_SEND_TIMED_OUT,
                    "expected MACH_SEND_TIMED_OUT, got %s", ipc_format_last_errno());

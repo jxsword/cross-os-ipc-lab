@@ -90,8 +90,11 @@ int ipc_mach_send_simple(mach_port_t send, const char *payload, unsigned timeout
         return -1;
     }
     memset(&m, 0, sizeof(m));
+    /* 线上消息只含头 + 实际 payload：接收侧需容纳 msg+trailer，pad 不上线
+     *（实证：满尺寸 664 消息会因 msg+trailer > rcv_size 触发 MACH_RCV_TOO_LARGE） */
     m.head.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0);
-    m.head.msgh_size = (mach_msg_size_t)sizeof(m);
+    m.head.msgh_size =
+        (mach_msg_size_t)(offsetof(ipc_mach_simple_msg_t, payload) + (mach_msg_size_t)len + 1);
     m.head.msgh_remote_port = send;
     m.head.msgh_local_port = MACH_PORT_NULL;
     m.head.msgh_voucher_port = 0;
@@ -141,7 +144,7 @@ int ipc_mach_send_ool(mach_port_t send, void *data, size_t len, unsigned timeout
     }
     memset(&m, 0, sizeof(m));
     m.head.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0) | MACH_MSGH_BITS_COMPLEX;
-    m.head.msgh_size = (mach_msg_size_t)sizeof(m);
+    m.head.msgh_size = (mach_msg_size_t)offsetof(ipc_mach_ool_msg_t, rcv_pad);
     m.head.msgh_remote_port = send;
     m.head.msgh_local_port = MACH_PORT_NULL;
     m.head.msgh_voucher_port = 0;
@@ -207,7 +210,7 @@ int ipc_mach_send_ool_port(mach_port_t send, mach_port_t port_to_pass,
     }
     memset(&m, 0, sizeof(m));
     m.head.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0) | MACH_MSGH_BITS_COMPLEX;
-    m.head.msgh_size = (mach_msg_size_t)sizeof(m);
+    m.head.msgh_size = (mach_msg_size_t)offsetof(ipc_mach_port_msg_t, rcv_pad);
     m.head.msgh_remote_port = send;
     m.head.msgh_local_port = MACH_PORT_NULL;
     m.head.msgh_voucher_port = 0;
