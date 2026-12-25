@@ -29,15 +29,18 @@ int ipc_kq_add_fd(int kq, int fd)
     return kevent64(kq, &ev, 1, NULL, 0, 0, NULL);
 }
 
-int ipc_kq_add_machport(int kq, mach_port_t recv)
+int ipc_kq_add_machport(int kq, mach_port_t recv, void *rcv_buf, size_t rcv_buf_size)
 {
     struct kevent64_s ev;
 
-    if (kq < 0 || recv == MACH_PORT_NULL) {
+    if (kq < 0 || recv == MACH_PORT_NULL || rcv_buf == NULL || rcv_buf_size == 0) {
         errno = EINVAL;
         return -1;
     }
-    ipc_kq_ev_set(&ev, (uint64_t)recv, EVFILT_MACHPORT, EV_ADD | EV_ENABLE, 0, 0, 0);
+    memset(ev.ext, 0, sizeof(ev.ext));
+    ipc_kq_ev_set(&ev, (uint64_t)recv, EVFILT_MACHPORT, EV_ADD | EV_ENABLE, MACH_RCV_MSG, 0, 0);
+    ev.ext[0] = (uint64_t)(uintptr_t)rcv_buf;
+    ev.ext[1] = (uint64_t)rcv_buf_size;
     return kevent64(kq, &ev, 1, NULL, 0, 0, NULL);
 }
 
@@ -53,7 +56,7 @@ int ipc_kq_add_proc_exit(int kq, pid_t pid)
     return kevent64(kq, &ev, 1, NULL, 0, 0, NULL);
 }
 
-int ipc_kq_add_user(int kq, uint64_t ident)
+int ipc_kq_add_user(int kq, uint64_t ident, uint32_t stored_fflags)
 {
     struct kevent64_s ev;
 
@@ -61,7 +64,9 @@ int ipc_kq_add_user(int kq, uint64_t ident)
         errno = EINVAL;
         return -1;
     }
-    ipc_kq_ev_set(&ev, ident, EVFILT_USER, EV_ADD | EV_ENABLE | EV_CLEAR, 0, 0, 0);
+    /* 高 2 位操作码 NOTE_FFCOPY：以 stored_fflags 覆盖内核存储值；EV_CLEAR 便于重复触发 */
+    ipc_kq_ev_set(&ev, ident, EVFILT_USER, EV_ADD | EV_ENABLE | EV_CLEAR,
+                  (uint32_t)(NOTE_FFCOPY | (stored_fflags & NOTE_FFLAGSMASK)), 0, 0);
     return kevent64(kq, &ev, 1, NULL, 0, 0, NULL);
 }
 

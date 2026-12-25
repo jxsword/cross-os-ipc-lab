@@ -77,7 +77,7 @@ static void test_kq_machport_event(void)
     mach_port_t recv = MACH_PORT_NULL;
     mach_port_t send = MACH_PORT_NULL;
     struct kevent64_s ev;
-    char buf[IPC_MACH_PAYLOAD_MAX];
+    ipc_mach_simple_msg_t msg;
 
     kq = ipc_kq_create();
     IPC_ASSERT(kq >= 0);
@@ -85,13 +85,18 @@ static void test_kq_machport_event(void)
         return;
     }
     IPC_ASSERT(ipc_mach_port_create_pair(&recv, &send) == 0);
-    IPC_ASSERT(ipc_kq_add_machport(kq, recv) == 0);
+    /* 注册即给出接收缓冲：kevent64 代收模式（MACH_RCV_MSG + ext[0]/ext[1]） */
+    memset(&msg, 0, sizeof(msg));
+    IPC_ASSERT(ipc_kq_add_machport(kq, recv, &msg, sizeof(msg)) == 0);
     IPC_ASSERT(ipc_kq_wait_event(kq, &ev, 100) == 0);
     IPC_ASSERT(ipc_mach_send_simple(send, "kq-mach", 0) == 0);
     IPC_ASSERT(ipc_kq_wait_event(kq, &ev, 5000) == 1);
     IPC_ASSERT(ev.filter == EVFILT_MACHPORT && ev.ident == (uint64_t)recv);
-    IPC_ASSERT(ipc_mach_recv_simple(recv, buf, sizeof(buf), 10000) == 0);
-    IPC_ASSERT(strcmp(buf, "kq-mach") == 0);
+    /* 消息已由 kevent64 代收进注册缓冲，无需再 mach_msg */
+    IPC_ASSERT_MSG(msg.head.msgh_id == IPC_MACH_SIMPLE_ID, "msgh_id=0x%x",
+                   (unsigned)msg.head.msgh_id);
+    msg.payload[IPC_MACH_PAYLOAD_MAX - 1] = '\0';
+    IPC_ASSERT_MSG(strcmp(msg.payload, "kq-mach") == 0, "payload=%s", msg.payload);
     IPC_ASSERT(ipc_kq_wait_event(kq, &ev, 100) == 0);
     close(kq);
 }
@@ -135,12 +140,13 @@ static void test_kq_user_event(void)
     if (kq < 0) {
         return;
     }
-    IPC_ASSERT(ipc_kq_add_user(kq, 77) == 0);
+    /* 存储值 0x2A 经 NOTE_FFCOPY 写入内核；NOTE_TRIGGER 为输入命令位，不回传 */
+    IPC_ASSERT(ipc_kq_add_user(kq, 77, 0x2A) == 0);
     IPC_ASSERT(ipc_kq_wait_event(kq, &ev, 100) == 0);
     IPC_ASSERT(ipc_kq_trigger_user(kq, 77) == 0);
     IPC_ASSERT(ipc_kq_wait_event(kq, &ev, 5000) == 1);
     IPC_ASSERT(ev.filter == EVFILT_USER && ev.ident == 77);
-    IPC_ASSERT((ev.fflags & NOTE_TRIGGER) != 0);
+    IPC_ASSERT_MSG((ev.fflags & NOTE_FFLAGSMASK) == 0x2A, "fflags=0x%x", (unsigned)ev.fflags);
     /* EV_CLEAR：触发被消费后再次等待应超时 */
     IPC_ASSERT(ipc_kq_wait_event(kq, &ev, 100) == 0);
     close(kq);
