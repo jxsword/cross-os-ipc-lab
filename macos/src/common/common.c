@@ -8,8 +8,13 @@ static _Atomic long g_ipc_name_seq = -1;
 void ipc_outv(const char *fmt, va_list ap)
 {
     char buf[2048];
-    int n = vsnprintf(buf, sizeof(buf), (fmt != NULL) ? fmt : "", ap);
+    int n;
     size_t len;
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wformat-nonliteral" /* 本函数即 printf 封装 */
+    n = vsnprintf(buf, sizeof(buf), (fmt != NULL) ? fmt : "", ap);
+#pragma clang diagnostic pop
 
     if (n < 0) {
         return;

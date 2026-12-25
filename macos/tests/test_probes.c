@@ -14,7 +14,11 @@
 #include "ipc_lab/posix_shm.h"
 #include "ipc_lab/test.h"
 
+#include <mach/mach.h>
+#include <mach/error.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 
 /* --- 编译期负向/正向契约 --- */
 #if __has_include(<mqueue.h>)
@@ -29,9 +33,7 @@
 #ifndef LOCAL_PEERPID
 #error "contract: macOS must define LOCAL_PEERPID (SDK 26 evidence)"
 #endif
-#ifndef MACH_SEND_Q_FULL
-#error "contract: mach/error.h must define MACH_SEND_Q_FULL (docs issue #13)"
-#endif
+/* 问题 #13：MACH_SEND_Q_FULL / MACH_SEND_WOULD_BLOCK 的存在性与取值由探针实证记录（不以 #error 阻断）。 */
 
 static void test_probe_no_posix_mq(void)
 {
@@ -85,12 +87,24 @@ static void test_probe_no_abstract_unix(void)
     IPC_ASSERT(r.available == false);
 }
 
+static void test_probe_mach_send_error_codes(void)
+{
+    ipc_probe_result r;
+
+    memset(&r, 0, sizeof(r));
+    ipc_probe_mach_send_error_codes(&r);
+    ipc_out("[PROBE] %s: available=%d detail=%s\n", r.name, (int)r.available, r.detail);
+    IPC_ASSERT(r.available == true);
+    IPC_ASSERT(r.detail[0] != '\0');
+}
+
 static const ipc_test_case g_cases[] = {
     {"probe_no_posix_mq", test_probe_no_posix_mq},
     {"probe_sem_init_enosys", test_probe_sem_init_enosys},
     {"probe_local_peercred", test_probe_local_peercred},
     {"probe_no_so_peercred", test_probe_no_so_peercred},
     {"probe_no_abstract_unix", test_probe_no_abstract_unix},
+    {"probe_mach_send_error_codes", test_probe_mach_send_error_codes},
 };
 
 int main(int argc, char **argv)

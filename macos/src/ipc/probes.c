@@ -1,6 +1,8 @@
 #include "ipc_lab/probes.h"
 #include "ipc_lab/posix_shm.h"
 
+#include <mach/mach.h>
+#include <mach/error.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 
@@ -88,4 +90,24 @@ void ipc_probe_no_abstract_unix(ipc_probe_result *out)
                  "abstract bind failed as expected (errno=%d)", errno);
     }
     close(fd);
+}
+
+void ipc_probe_mach_send_error_codes(ipc_probe_result *out)
+{
+    char tmp[96];
+
+    out->name = "mach_send_errors";
+    out->available = true;
+    out->err = 0;
+#ifdef MACH_SEND_Q_FULL
+    snprintf(out->detail, sizeof(out->detail), "Q_FULL=0x%x", (unsigned)MACH_SEND_Q_FULL);
+#else
+    snprintf(out->detail, sizeof(out->detail), "Q_FULL=undefined");
+#endif
+#ifdef MACH_SEND_WOULD_BLOCK
+    snprintf(tmp, sizeof(tmp), "; WOULD_BLOCK=0x%x", (unsigned)MACH_SEND_WOULD_BLOCK);
+#else
+    snprintf(tmp, sizeof(tmp), "; WOULD_BLOCK=undefined");
+#endif
+    strncat(out->detail, tmp, sizeof(out->detail) - strlen(out->detail) - 1);
 }

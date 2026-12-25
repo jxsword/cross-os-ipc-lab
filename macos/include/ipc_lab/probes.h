@@ -36,4 +36,7 @@ void ipc_probe_no_so_peercred(ipc_probe_result *out);
 /* 负向：AF_UNIX 抽象命名空间不可用（bind sun_path[0]=0 失败）。 */
 void ipc_probe_no_abstract_unix(ipc_probe_result *out);
 
+/* 问题 #13 实证：MACH_SEND_Q_FULL / MACH_SEND_WOULD_BLOCK 在 SDK 头中的定义情况（记入 CI 日志留档）。 */
+void ipc_probe_mach_send_error_codes(ipc_probe_result *out);
+
 #endif /* IPC_LAB_PROBES_H */

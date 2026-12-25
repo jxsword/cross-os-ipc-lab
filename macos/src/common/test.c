@@ -44,7 +44,10 @@ const char *ipc_test_format(const char *fmt, ...)
     va_list ap;
 
     va_start(ap, fmt);
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wformat-nonliteral" /* 本函数即 printf 封装 */
     vsnprintf(buf, 512, (fmt != NULL) ? fmt : "", ap);
+#pragma clang diagnostic pop
     va_end(ap);
     buf[511] = '\0';
     return buf;

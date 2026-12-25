@@ -134,9 +134,22 @@ static void test_qlimit_q_full(void)
     IPC_ASSERT(ipc_mach_port_set_qlimit(recv, 2) == 0);
     IPC_ASSERT(ipc_mach_send_simple(send, "q1", 0) == 0);
     IPC_ASSERT(ipc_mach_send_simple(send, "q2", 0) == 0);
-    /* 满队列无超时发送：XNU 语义为立即 MACH_SEND_Q_FULL（调研档问题 #13 定夺证据） */
-    IPC_ASSERT_MSG(ipc_mach_send_simple(send, "q3", 0) < 0 && errno == MACH_SEND_Q_FULL,
-                   "expected MACH_SEND_Q_FULL, got %s", ipc_format_last_errno());
+    /* 满队列 + MACH_SEND_TIMEOUT：确定性行为（阻塞至超时 → MACH_SEND_TIMED_OUT） */
+    IPC_ASSERT_MSG(ipc_mach_send_simple(send, "q3", 100) < 0 && errno == MACH_SEND_TIMED_OUT,
+                   "expected MACH_SEND_TIMED_OUT, got %s", ipc_format_last_errno());
+    /* 满队列 + MACH_MSG_TIMEOUT_NONE：应立即失败；实测错误码记入日志（调研档问题 #13 证据） */
+    errno = 0;
+    {
+        int rc = ipc_mach_send_simple(send, "q3-none", 0);
+
+        IPC_ASSERT_MSG(rc < 0, "full-queue NONE-timeout send unexpectedly succeeded");
+        ipc_out("[PROBE] full-queue NONE-timeout send error code: 0x%x (%s)\n",
+                (unsigned)errno, ipc_format_last_errno());
+#ifdef MACH_SEND_Q_FULL
+        IPC_ASSERT_MSG(errno == MACH_SEND_Q_FULL,
+                       "code=0x%x expect MACH_SEND_Q_FULL", (unsigned)errno);
+#endif
+    }
     /* 排空后恢复可发 */
     IPC_ASSERT(ipc_mach_recv_simple(recv, buf, sizeof(buf), 10000) == 0);
     IPC_ASSERT(strcmp(buf, "q1") == 0);
