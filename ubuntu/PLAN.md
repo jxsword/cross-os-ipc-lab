@@ -1,6 +1,6 @@
 # Ubuntu (Linux) 系统 IPC 实现研究 — 实施规划（自包含落盘版）
 
-- 状态：v1.4（R1/R2/R3 三轮复审完成并改为自包含；用户已确认全部决策；**本会话不执行计划、未创建任何代码文件、未修改任何调研文档**；新会话凭本文件 +【正式开发】指令执行）
+- 状态：v1.5（v1.4 基线已全部执行并通过 §14.2 验收；2026-12-25 追加 §15「补充开发测试任务 S8」，决策已确认，待执行）
 - 分支：`ubuntu`（基线 HEAD `7d6e38d`，工作区干净）
 - 开发目录：`ubuntu/`
 - 构建目录：`ubuntu/build/`（根 `.gitignore` 的 `build/` 规则已覆盖该路径）
@@ -450,6 +450,67 @@ ipcs -a
 - 不创建 `win/`、`macos/` 或切换到其他分支；不合并 `origin/win`。
 - 不修改 `/proc/sys/*`、不挂载/卸载、不安装系统包、不加载内核模块、不改 seccomp/LSM 策略。
 - 不在 `ubuntu/` 下引入 `.cpp/.cc/.cxx/.hpp/.hh` 或任何第三方库/头文件/导入库。
+
+---
+
+## 15. 补充开发测试任务（S8，2026-12-25 追加，决策已确认：全部执行）
+
+背景：M01–M16 与 Phase 1–6 已完成并通过 §14.2 验收（Debug/Release 0 FAIL、check-pure-c PASS、无残留）。本节追加五组补充测试与质量工程任务，沿用既有框架约定：纯 C17、SKIP 77 记录实际 errno、所有阻塞等待有界、cleanup 单出口、不修改系统配置、不引入第三方库。
+
+### 15.1 S8-1 边界与错误注入（tests/test_edge_cases.c，默认注册）
+
+| 用例 | 设计 | 断言 |
+|---|---|---|
+| fd 耗尽 | 子进程内 `setrlimit(RLIMIT_NOFILE, {16, hard})` 后循环 `pipe2` 至失败（仅作用于测试自身进程，不触系统配置） | 失败 errno == `EMFILE`，且此前成功打开 ≥4 对 |
+| POSIX MQ 配额 | `RUN_SERIAL`；先清理 `/dev/mqueue/ipc_lab_*` 残留，再 `mq_open(O_CREAT\|O_EXCL)` 逐个占满系统上限（本机 `queues_max=256`），全部句柄保留 | 失败 errno ∈ {`ENOSPC`, `EMFILE`}，记录实际值与成功数；结束逐个 `mq_close` + `mq_unlink` |
+| SysV 配额有界探测 | 读 `/proc/sys/kernel/msgmni` 与 `/proc/sys/kernel/sem`（第 4 字段 semmni），有界填充 cap = min(上限, 4096)；`msgget`/`semget(IPC_PRIVATE)` | 失败则 errno ∈ {`ENOSPC`, `ENOMEM`}；达 cap 未失败则记 NOTE 通过（不伪造失败）；结束逐一 `IPC_RMID` |
+| 名称边界 | 直接构造内核路径：`sun_path` 填 108 字符（addrlen=111>110）bind；抽象名 108 字符 bind；`mq_open` 300 字符名；`shm_open` 300 字符名 | 前两者 errno ∈ {`EINVAL`, `ENAMETOOLONG`}；后两者 == `ENAMETOOLONG` |
+| 短读/部分读 | STREAM socketpair 写 100B 后 `recv(buf,40)` 显式取部分；pipe 同型 | 首次读 == 40，`ipc_lab_read_exact` 补齐 60B，字节序校验一致 |
+
+CTest 条目：`test_edge_cases`（默认 case）、`test_edge_cases_mq_quota --case mq_quota`、`test_edge_cases_sysv_quota --case sysv_quota`（后两者 `RUN_SERIAL`，标签 `ipc;boundary`）。
+
+### 15.2 S8-2 机制组合（tests/test_combo.c，默认注册）
+
+| 用例 | 设计 |
+|---|---|
+| combo_shm（M02+M03） | 父进程 memfd 写 seed A → `SCM_RIGHTS` 传子进程 → 子进程 mmap 校验 A、回写 seed B、确认 ack → 父进程读自有映射 == B → 解映射后 `F_ADD_SEALS(WRITE\|SHRINK\|GROW\|SEAL)` → `PROT_WRITE` mmap 断言 `EACCES`、`PROT_READ` 校验通过 |
+| combo_getfd（M12+M02） | 子进程 `memfd_create` 写 'G' 并经报告 pipe 上报 fd 号 → 父进程 `pidfd_open` + `pidfd_getfd` → 将取回 fd 再经 `SCM_RIGHTS` 回传子进程 → 子进程读 1 字节 == 'G'、发 ack → 父进程放行 'g'、`poll(pidfd)` 退出可读、`ESRCH` 双重校验；`pidfd_getfd` 受策略限制（`EPERM`/`EACCES`）时整用例 SKIP 77 并记录 errno |
+| combo_epoll_uring（M11+M13） | fork 共享环子进程 `WRITEV` 写 pipe → 父进程 epoll 等 pipe 读端 `EPOLLIN`（2s 超时）→ uring `READV` 收割校验 9 字节载荷；子进程自收割 `WRITEV` CQE |
+| combo_multiproducer（M11） | 单 epoll 汇聚 3 个 execv 子进程写者（各 4×64B 定型数据，非阻塞 poll 写、3s 截止）；优先以 `EPOLLIN\|EPOLLEXCLUSIVE` 注册，`EINVAL` 则记 NOTE 回退普通注册；断言总字节与各写入者字节数精确 |
+
+CTest：`test_combo`（标签 `ipc;combo;cross-process;modern`，TIMEOUT 90）。
+
+### 15.3 S8-3 性能基准（tests/test_bench.c，CMake 选项 `IPC_LAB_ENABLE_BENCH`，默认 OFF）
+
+- 往返延迟（输出 iterations、total_ms、ops/s、p50/p99 ns）：
+  - pipe 1B RTT（N=20000）；AF_UNIX STREAM 1B RTT（N=20000）
+  - SysV msg 同队列 type 往返（N=5000）；POSIX mq 同队列往返（N=5000）
+  - memfd + 跨进程 futex RTT（fork 对端，N=2000，`FUTEX_WAIT/WAKE` 单字协议）
+- 吞吐对照：io_uring NOP 批量提交+收割（batch=64、共 4096 ops，直接操作 SQ/CQ 环 + 单次 `io_uring_enter`）vs `getpid()` syscall 基线（N=4096）
+- 注册名 `test_bench`（标签 `ipc;benchmark;cross-process`，TIMEOUT 120）；默认 ctest 不含，保持 §14.2 通过标准；结果数值追加至 RESULTS.md
+
+### 15.4 S8-4 环境探针扩展（tests/test_probes.c 新增 `--case`，独立 CTest 条目，SKIP 77 模式）
+
+| case | 探针 | 期望 |
+|---|---|---|
+| `process_vm` | 子进程上报已知缓冲地址，父进程 `process_vm_readv` 读取校验 | 通过则 PASS；`EPERM`/`EACCES`（ptrace 策略）→ SKIP 记录 errno |
+| `fanotify` | `syscall(SYS_fanotify_init, FAN_CLASS_NOTIF, O_RDONLY\|O_CLOEXEC)` | 成功关闭即 PASS；`EPERM`/`ENOSYS` → SKIP |
+| `hugetlb` | `MAP_HUGETLB` 匿名 mmap（2MiB）+ `SHM_HUGETLB` shmget 探针 | 任一失败记录 errno 后整用例 SKIP；成功则写入校验并清理 |
+| `vmsplice_tee` | `vmsplice` 写 pipe + `tee` 复制（tee 不消费源）→ 双端读回校验 | `ENOSYS`/`EINVAL` → SKIP；成功 PASS |
+
+CTest：`test_probes_process_vm`、`test_probes_fanotify`、`test_probes_hugetlb`、`test_probes_vmsplice_tee`（标签 `ipc;probe`，SKIP_RETURN_CODE 77）。
+
+### 15.5 S8-5 质量工程（构建选项与脚本）
+
+- CMake 缓存变量 `IPC_LAB_SANITIZE`（默认空；取值 `address` / `undefined` / `address,undefined`）：注入 `-fsanitize=... -fno-omit-frame-pointer -g` 编译与链接选项；独立目录 `ubuntu/build-sanitize/` 验证，ctest 须 0 FAIL
+- flake 验证：`ctest --test-dir ubuntu/build --repeat-until-fail 20 -R 'test_(posix_mq|semaphores|epoll_events)'`，结果记录至 RESULTS.md
+- `scripts/run-all.sh` 追加 `--bench` 与 `--sanitize` 便捷旗标
+
+### 15.6 S8 验收与提交组织
+
+- 验收：默认 ctest 0 FAIL 且新增用例全部纳入；`IPC_LAB_ENABLE_BENCH=ON` 下 `-L benchmark` 通过并产出数值；`IPC_LAB_SANITIZE=address` 轮 ctest 0 FAIL；repeat-until-fail 20 通过；残留扫描 clean；RESULTS.md 补 §七（S8 边界/组合/探针实测）与 §八（基准数值）、§九（质量工程）
+- 提交序列（不 push）：1) `docs(plan)`: 本节落盘；2) `feat(ubuntu)`: S8-1/S8-2 边界与组合测试；3) `feat(ubuntu)`: S8-3/S8-4 基准与探针扩展；4) `build(ubuntu)`: S8-5 sanitizer 选项与脚本旗标；5) `docs(ubuntu)`: README/RESULTS 更新
+- 边界约束不变：不修改系统配置；`setrlimit` 仅作用于测试自身进程；配额填充对象测试结束全部清理
 
 ---
 
