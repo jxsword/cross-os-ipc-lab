@@ -32,11 +32,12 @@ static void ipc_xpc_peer_event_fn(xpc_object_t event)
     if (event == NULL || xpc_get_type(event) != XPC_TYPE_DICTIONARY) {
         return;
     }
-    /* 失效经错误字典送达（XPC_ERROR_CONNECTION_INVALIDATED） */
+    /* 失效经错误字典送达（XPC_ERROR_KEY="XPCError"，值为 "ConnectionInvalidated"；
+     * SDK 头未导出常量，用字面量） */
     {
-        const char *err = xpc_dictionary_get_string(event, XPC_ERROR_KEY);
+        const char *err = xpc_dictionary_get_string(event, "XPCError");
 
-        if (err != NULL && strcmp(err, XPC_ERROR_CONNECTION_INVALIDATED) == 0) {
+        if (err != NULL && strcmp(err, "ConnectionInvalidated") == 0) {
             atomic_store(&g_ctx.got_invalidated, 1);
             return;
         }

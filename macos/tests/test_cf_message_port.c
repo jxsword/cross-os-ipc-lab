@@ -50,10 +50,11 @@ static CFDataRef ipc_cfmp_callout(CFMessagePortRef port, SInt32 msgid, CFDataRef
     return out;
 }
 
-static void ipc_cfmp_invalidated(void *info)
+static void ipc_cfmp_invalidated(CFMessagePortRef port, void *info)
 {
     ipc_cfmp_ctx *ctx = (ipc_cfmp_ctx *)info;
 
+    (void)port;
     atomic_store(&ctx->invalidated, 1);
 }
 
@@ -114,7 +115,7 @@ static void test_cfmp_roundtrip_cross_process(void)
         IPC_ASSERT_MSG(rc >= 0, "CFMessagePortSendRequest rc=%d", (int)rc);
         CFRelease(req);
     }
-    (void)ipc_child_wait(child, 30000, &code);
+    (void)ipc_child_wait(&child, 30000, &code);
     IPC_ASSERT_MSG(code == 0, "child code=%d", code);
     IPC_ASSERT(atomic_load(&ctx.served) >= 1);
     IPC_ASSERT(strcmp(ctx.last, "srv:ping-") == 0 || strncmp(ctx.last, "srv:ping-", 8) == 0);
@@ -182,7 +183,7 @@ static void test_cfmp_invalidation(void)
         nanosleep(&ts, NULL);
     }
     CFMessagePortInvalidate(local);
-    IPC_ASSERT_MSG(ipc_child_wait(child, 30000, &code) == 0 && code == 0,
+    IPC_ASSERT_MSG(ipc_child_wait(&child, 30000, &code) == 0 && code == 0,
                    "child code=%d", code);
     IPC_ASSERT(atomic_load(&ctx.invalidated) == 1);
 
@@ -254,15 +255,25 @@ static int run_child_role(int argc, char **argv)
         }
         /* 远端端口失效会触发 RunLoop 源；跑 RunLoop 直到失效或超时 */
         rl = CFRunLoopGetCurrent();
-        CFRunLoopAddSource(rl, CFMessagePortGetRunLoopSource(remote), kCFRunLoopDefaultMode);
         {
+            CFRunLoopSourceRef src =
+                CFMessagePortCreateRunLoopSource(kCFAllocatorDefault, remote, 0);
             uint64_t deadline = ipc_now_ms() + 10000;
 
+            if (src != NULL) {
+                CFRunLoopAddSource(rl, src, kCFRunLoopDefaultMode);
+            }
             while (ipc_now_ms() < deadline) {
                 CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.25, false);
+                if (src != NULL && atomic_load(&ctx.invalidated) != 0) {
+                    break;
+                }
+            }
+            if (src != NULL) {
+                CFRunLoopRemoveSource(rl, src, kCFRunLoopDefaultMode);
+                CFRelease(src);
             }
         }
-        CFRunLoopRemoveSource(rl, CFMessagePortGetRunLoopSource(remote), kCFRunLoopDefaultMode);
         CFRelease(remote);
         CFRelease(cfname);
         return rc;

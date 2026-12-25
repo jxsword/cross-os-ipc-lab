@@ -71,7 +71,7 @@ static void test_distributed_notification(void)
         return;
     }
     ipc_cfnd_add_observer(center, &ctx, ipc_cfnd_observer, cfname,
-                          CFNotificationSuspensionBehaviorDeliver);
+                          (CFNotificationSuspensionBehavior)0); /* Deliver 语义 */
 
     payload_key = CFStringCreateWithCString(kCFAllocatorDefault, "payload", kCFStringEncodingUTF8);
     payload_val = CFStringCreateWithCString(kCFAllocatorDefault, "dist-notify-中文",
@@ -108,7 +108,7 @@ static void test_distributed_notification(void)
     }
     IPC_ASSERT_MSG(atomic_load(&ctx.received) == 0, "observer removed but still notified");
 
-    CFNotificationCenterRemoveObserver(center, &ctx);
+    CFNotificationCenterRemoveObserver(center, &ctx, NULL, NULL);
     CFRelease(info);
     CFRelease(payload_val);
     CFRelease(payload_key);
