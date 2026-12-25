@@ -1,0 +1,23 @@
+/*
+ * M11: MIG 接口定义（调研档 §2.3）。
+ * mig（Xcode CLT 自带）在 CMake 构建期生成 client/server 桩；
+ * 本子系统仅一个求和 RPC，验证「.defs → 生成桩 → client/server RPC」全链路。
+ *
+ * ServerPrefix/UserPrefix 分离两侧符号：client stub 与 server 侧用户实现
+ * 若同名会在同库链接时冲突（MIG 惯例两侧各加前缀）。
+ */
+subsystem ipc_lab_mig 41000;
+
+ServerPrefix ipc_mig_srv_;
+UserPrefix ipc_mig_cli_;
+
+#include <mach/std_types.defs>
+#include <mach/mach_types.defs>
+
+type ipc_mig_data_t = array [] of int;
+
+routine ping(
+        server  : mach_port_t;
+    in  data    : ipc_mig_data_t;
+    out sum     : int
+);
