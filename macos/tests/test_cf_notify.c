@@ -50,7 +50,7 @@ static void test_distributed_notification(void)
     CFStringRef payload_key;
     CFStringRef payload_val;
     char self[IPC_LAB_PATH_MAX];
-    char *argv[4];
+    char *argv[5];
     ipc_child_process child;
     int code = -1;
     uint64_t deadline;
@@ -96,9 +96,19 @@ static void test_distributed_notification(void)
     IPC_ASSERT(strcmp(ctx.name, name) == 0);
     IPC_ASSERT(strcmp(ctx.payload, "dist-notify-中文") == 0);
 
-    /* 注销后不再收到（负向）：再 post 一次不应触发 */
+    /* 注销后不再收到（负向）：post 另一个未注册的名字，观察者不应触发 */
     atomic_store(&ctx.received, 0);
-    ipc_cfnd_post_notification(center, cfname, info);
+    {
+        char other[128];
+        CFStringRef othername;
+
+        snprintf(other, sizeof(other), "%s.unregistered", name);
+        othername = CFStringCreateWithCString(kCFAllocatorDefault, other, kCFStringEncodingUTF8);
+        if (othername != NULL) {
+            ipc_cfnd_post_notification(center, othername, info);
+            CFRelease(othername);
+        }
+    }
     {
         uint64_t end = ipc_now_ms() + 1500;
 

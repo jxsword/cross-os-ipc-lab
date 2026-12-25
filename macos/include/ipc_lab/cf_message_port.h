@@ -11,10 +11,11 @@
 #error "This project is pure C17; C++ is not allowed."
 #endif
 
-/* 创建本地具名 CFMessagePort；callback 返回 reply（CFDataRef）或 NULL。 */
+/* 创建本地具名 CFMessagePort；callback 返回 reply（CFDataRef）或 NULL。
+ * info 为回调/失效回调的用户指针（库内包装为 CFMessagePortContext）。 */
 CFMessagePortRef ipc_cfmp_create_local(CFStringRef name,
                                         CFMessagePortCallBack callout,
-                                        CFMessagePortContext *context);
+                                        void *info);
 
 /* 创建远端 CFMessagePort（连接已注册的同名端口）。 */
 CFMessagePortRef ipc_cfmp_create_remote(CFStringRef name);

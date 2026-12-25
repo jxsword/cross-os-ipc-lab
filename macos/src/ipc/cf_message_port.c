@@ -2,9 +2,13 @@
 
 CFMessagePortRef ipc_cfmp_create_local(CFStringRef name,
                                         CFMessagePortCallBack callout,
-                                        CFMessagePortContext *context)
+                                        void *info)
 {
-    return CFMessagePortCreateLocal(kCFAllocatorDefault, name, callout, context, NULL);
+    CFMessagePortContext cfctx;
+
+    memset(&cfctx, 0, sizeof(cfctx));
+    cfctx.info = info; /* 回调/失效回调的用户指针 */
+    return CFMessagePortCreateLocal(kCFAllocatorDefault, name, callout, &cfctx, NULL);
 }
 
 CFMessagePortRef ipc_cfmp_create_remote(CFStringRef name)
