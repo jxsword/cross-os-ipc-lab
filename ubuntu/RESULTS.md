@@ -81,3 +81,57 @@ CTest 合计 22 个用例：20 PASS、2 SKIP（退出码 77）、0 FAIL；`check
 4. M15 定位为 L0「共享字节载体/文件锁辅助」对照实验，与文档 §1.1「普通文件不属于专门 IPC」边界一致，不冒充专门 IPC。
 5. WSL2 下 `renameat2(RENAME_NOREPLACE)` 不产生 `IN_MOVED_TO` inotify 事件，故 M15 原子发布采用 POSIX `rename()`（同目录原子且触发 `IN_MOVED_TO`），`renameat2` 仅作能力探针记录。
 6. 所有 SKIP 均记录实际 errno 或缺失条件：Binder `ENOENT(2)`、IPC namespace `EPERM(1)`；无伪造通过。测试结束无 `/tmp/ipc-lab-*`、`/dev/shm/ipc_lab_*`、`/dev/mqueue/ipc_lab_*` 与 `ipc_lab_*` SysV IPC 残留。
+
+## 七、S8-1/S8-2/S8-4 补充测试实测（PLAN §15，2026-12-25）
+
+默认 ctest 由 22 项扩展为 31 项，0 FAIL；本轮新增 SKIP 均为环境限制（见下）。
+
+### S8-1 边界与错误注入
+
+| 用例 | 实测 |
+|---|---|
+| `test_edge_cases`（名称边界） | `sun_path` 超长 bind 与抽象名超长 bind 均被拒（`EINVAL`，addrlen 111 > 110）；`mq_open`/`shm_open` 300+ 字符名 `ENAMETOOLONG(36)`；6/6 PASS |
+| `test_edge_cases`（短读） | STREAM `recv(buf,40)` 精确返回 40，`ipc_lab_read_exact` 补齐 60B 字节序一致；pipe 同型；10/10 PASS |
+| `test_edge_cases_nofile` | **SKIP 77**：WSL2 内核接受 `setrlimit(RLIMIT_NOFILE, 16)`（`getrlimit` 回读 cur=16）但不强制——`pipe2`/`open` 超过 soft 上限仍连续成功（独立 C 程序复核一致）。fd 耗尽路径按环境限制跳过并记录 |
+| `test_edge_cases_mq_quota` | WSL2 下 POSIX MQ 每进程配额远低于 `queues_max=256`：成功 9 个后 `mq_open` 即 `EMFILE(24)`（断言 errno ∈ {ENOSPC, EMFILE} 通过，实际值记录） |
+| `test_edge_cases_sysv_quota` | `msgmni=32000`、`semmni=32000`（`/proc/sys/kernel/sem` 第 4 字段），有界填充 cap=4096 未触上限，全部 `IPC_RMID` 清理；按探针 NOTE 通过，不伪造失败 |
+
+### S8-2 机制组合
+
+| 用例 | 实测 |
+|---|---|
+| combo_shm（M02+M03） | `SCM_RIGHTS` 传 memfd → 子进程 mmap 校验/回写 → 父进程共享映射读到回写 → 解映射后 `F_SEAL_WRITE\|SHRINK\|GROW\|SEAL` → `PROT_WRITE` mmap `EPERM(1)`、只读校验通过；12/12 PASS |
+| combo_getfd（M12+M02） | `pidfd_open` + `pidfd_getfd` 取回子进程 memfd（带 `FD_CLOEXEC`）→ 经 `SCM_RIGHTS` 回传子进程读取校验 → 放行后 `poll(pidfd)` 退出可读、`ESRCH` 双重校验；11/11 PASS |
+| combo_epoll_uring（M11+M13） | fork 共享环子进程 `WRITEV` 入 pipe → 父进程 epoll `EPOLLIN` 唤醒 → uring `READV` 收割 11 字节载荷校验（依赖 `IORING_FEAT_FAST_POLL` 对非阻塞 pipe 的内部重试）；10/10 PASS |
+| combo_multiproducer（M11） | `EPOLLIN\|EPOLLEXCLUSIVE` 在 pipe 读端注册成功（NOTE 记录）；3 个 execv 子进程各写 4×64B，单 epoll 汇聚总字节与各写者字节数精确（256/写者），无越界字节；11/11 PASS |
+
+### S8-4 扩展探针
+
+| 用例 | 实测 |
+|---|---|
+| `test_probes_process_vm` | **PASS 7/7**：fork+exec 子进程上报缓冲地址，父进程 `process_vm_readv` 跨地址空间读取 64B 并逐字节校验 |
+| `test_probes_fanotify` | **SKIP 77**：`fanotify_init` `EPERM(1)`（无 `CAP_SYS_ADMIN`） |
+| `test_probes_hugetlb` | **SKIP 77**：`MAP_HUGETLB` mmap `ENOMEM(12)`（WSL2 无预留大页） |
+| `test_probes_vmsplice_tee` | **PASS 3/3**：`vmsplice` 写 pipe 17B + `tee` 复制（源不消费）双端读回校验 |
+
+## 八、S8-3 基准数值（Release，WSL2 6.18.58.1，单次采样）
+
+`test_bench`（`-DIPC_LAB_ENABLE_BENCH=ON`，标签 `benchmark`）：
+
+| 基准 | iters | total_ms | ops/s | p50 | p99 |
+|---|---|---|---|---|---|
+| pipe 1B RTT（loopback） | 20000 | 10.46 | 1,911,574 | 459ns | 873ns |
+| AF_UNIX STREAM 1B RTT | 20000 | 16.52 | 1,210,970 | 726ns | 1257ns |
+| SysV msg 同队列往返 | 5000 | 3.94 | 1,268,991 | 717ns | 881ns |
+| POSIX MQ 同队列往返 | 5000 | 3.52 | 1,420,662 | 596ns | 1028ns |
+| memfd+futex 跨进程 RTT（fork 对端，递增序号握手） | 2000 | 1.31 | 1,524,374 | 571ns | 702ns |
+| io_uring NOP 批量提交+收割（batch=64） | 4096 | 0.11 | 36,620,801 | — | — |
+| `getpid()` syscall 基线 | 4096 | 0.71 | 5,737,812 | 146ns | 151ns |
+
+结论：本机小消息 RTT 各机制同一量级（约 0.5–1.3µs）；io_uring 批量 NOP 吞吐约为 syscall 基线的 6.4 倍，体现批量提交摊薄陷入开销；数值为单机单次采样，仅供相对比较。
+
+## 九、S8-5 质量工程
+
+- **ASan+UBSan 轮**：`-DIPC_LAB_SANITIZE=address,undefined`（含 `detect_leaks=1`），31/31 用例 0 FAIL，双进程夹具与共享环代码未报内存/UB 问题。
+- **flake 验证**：`ctest --repeat-until-fail 20 -R 'test_(posix_mq|semaphores|epoll_events)'` = 60 次运行全部通过（7.26s），时序敏感用例无抖动。
+- **脚本**：`run-all.sh` 新增 `--bench` 与 `--sanitize` 旗标复现上述两轮。
