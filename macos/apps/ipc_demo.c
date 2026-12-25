@@ -117,8 +117,8 @@ static void demo_shm_sysv(void)
         }
         return;
     }
-    mem[0] = 0xDEMO5A5Au;
-    ipc_out("write/read 0x%08X %s\n", mem[0], mem[0] == 0xDEMO5A5Au ? "OK" : "MISMATCH");
+    mem[0] = 0xDEADBEEFu;
+    ipc_out("write/read 0x%08X %s\n", mem[0], mem[0] == 0xDEADBEEFu ? "OK" : "MISMATCH");
     ipc_sysv_shm_detach(mem);
     ipc_sysv_shm_destroy(shmid);
 }
@@ -138,8 +138,8 @@ static void demo_shm_posix(void)
         }
         return;
     }
-    mem[0] = 0xDEMO5A6Cu;
-    ipc_out("write/read 0x%08X %s\n", mem[0], mem[0] == 0xDEMO5A6Cu ? "OK" : "MISMATCH");
+    mem[0] = 0xCAFEF00Du;
+    ipc_out("write/read 0x%08X %s\n", mem[0], mem[0] == 0xCAFEF00Du ? "OK" : "MISMATCH");
     ipc_posix_shm_unmap(mem, 4096);
     ipc_posix_shm_close(fd);
     ipc_posix_shm_unlink(name);
@@ -325,7 +325,7 @@ static void demo_distnotify(void)
             atomic_load(&g_notify_seen) == 1 ? "OK" : "TIMEOUT");
     ipc_child_wait(&child, 30000, &code);
 out:
-    CFNotificationCenterRemoveObserver(center, &g_notify_seen);
+    CFNotificationCenterRemoveObserver(center, &g_notify_seen, NULL, NULL);
     CFRelease(cfname);
 }
 

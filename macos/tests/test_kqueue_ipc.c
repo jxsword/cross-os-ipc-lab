@@ -168,6 +168,9 @@ static int run_child_role(int argc, char **argv)
 {
     const char *role = argv[2];
 
+    IPC_UNUSED(argc);
+    (void)argv;
+
     if (strcmp(role, "sleep100") == 0) {
         struct timespec ts = {0, 100 * 1000 * 1000}; /* 100ms */
 
