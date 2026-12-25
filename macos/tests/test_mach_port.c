@@ -177,10 +177,14 @@ static void test_dead_name_notification(void)
 
     IPC_ASSERT(ipc_mach_port_create_pair(&recv, &send) == 0);
     IPC_ASSERT(ipc_mach_dead_name_arm(send, &notify) == 0);
-    /* 同名 receive+send 权利全部释放 → port 死亡 → 通知送达 notify */
-    IPC_ASSERT(mach_port_deallocate(mach_task_self(), recv) == KERN_SUCCESS);
-    IPC_ASSERT(mach_port_deallocate(mach_task_self(), send) == KERN_SUCCESS);
-    IPC_ASSERT(ipc_mach_dead_name_wait(notify, &dead, 5000) == 0);
+    /* mach_port_destroy 一次释放该 name 的全部权利（receive+send）→ port 死亡 → 通知送达 */
+    {
+        kern_return_t kr = mach_port_destroy(mach_task_self(), recv);
+
+        IPC_ASSERT_MSG(kr == KERN_SUCCESS, "destroy failed: kr=%d", (int)kr);
+    }
+    IPC_ASSERT_MSG(ipc_mach_dead_name_wait(notify, &dead, 5000) == 0,
+                   "dead_name_wait failed: %s", ipc_format_last_errno());
     IPC_ASSERT_MSG(dead == (mach_port_name_t)send, "dead name=%u expect %u",
                    (unsigned)dead, (unsigned)send);
     IPC_ASSERT(mach_port_deallocate(mach_task_self(), notify) == KERN_SUCCESS);
