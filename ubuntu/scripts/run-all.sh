@@ -5,7 +5,16 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 DO_RELEASE=0
-if [[ "${1:-}" == "--release" ]]; then DO_RELEASE=1; fi
+DO_BENCH=0
+DO_SANITIZE=0
+for arg in "$@"; do
+    case "$arg" in
+        --release) DO_RELEASE=1 ;;
+        --bench) DO_BENCH=1 ;;
+        --sanitize) DO_SANITIZE=1 ;;
+        *) echo "usage: run-all.sh [--release] [--bench] [--sanitize]"; exit 2 ;;
+    esac
+done
 
 echo "=== Configure Debug ==="
 cmake -S "$ROOT" -B "$ROOT/build" -DCMAKE_BUILD_TYPE=Debug
@@ -21,6 +30,21 @@ if ((DO_RELEASE)); then
     cmake --build "$ROOT/build-release" -j
     echo "=== CTest Release ==="
     ctest --test-dir "$ROOT/build-release" --output-on-failure
+fi
+
+if ((DO_BENCH)); then
+    echo "=== Benchmarks (S8-3, opt-in) ==="
+    cmake -S "$ROOT" -B "$ROOT/build-bench" -DCMAKE_BUILD_TYPE=Release -DIPC_LAB_ENABLE_BENCH=ON
+    cmake --build "$ROOT/build-bench" -j
+    ctest --test-dir "$ROOT/build-bench" -L benchmark --output-on-failure
+fi
+
+if ((DO_SANITIZE)); then
+    echo "=== Sanitizer validation (S8-5, ASan+UBSan) ==="
+    cmake -S "$ROOT" -B "$ROOT/build-sanitize" -DCMAKE_BUILD_TYPE=Debug \
+        -DIPC_LAB_SANITIZE=address,undefined
+    cmake --build "$ROOT/build-sanitize" -j
+    ctest --test-dir "$ROOT/build-sanitize" --output-on-failure
 fi
 
 echo "=== Pure C check ==="
