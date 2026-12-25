@@ -272,6 +272,77 @@
 - 文件系统（共享模式互斥、原子替换、目录通知）与注册表（HKCU 沙箱 + `RegNotifyChangeKeyValue`）双进程交换验证通过；`LockFileEx` 本机 AV 以探针 SKIP 记录。
 - 全部遗留/能力探针输出机器可读结果；已知不可用项（Remote Mailslots、Network DDE 实现、包标识、MSMQ）按实测记录，不判失败。
 
+## 9. Phase 8 统一演示与最终验收
+
+结果日期：2026-12-25。
+
+### 9.1 `ipc_demo.exe` 统一演示（`apps/ipc_demo.c`）
+
+| 机制 | 实测输出 |
+|---|---|
+| `sync` | 父进程创建事件并启动子进程；`SetEvent` 后子进程确认收到信号并回传 |
+| `shared-memory` | 父进程写共享 DWORD（`0x4C504943`="IPCL"），子进程读回一致 |
+| `pipe` | 命名管道字节模式 ping/pong（`ping-demo` → `pong`） |
+| `mailslot` | 单消息交换（子进程写入、父进程读到） |
+| `tcp` | 回环 TCP 双向（父监听 `127.0.0.1:<系统端口>`，子进程连接交换） |
+| `unix` | AF_UNIX `SOCK_STREAM` 路径名交换（子进程连接发送） |
+| `rpc` | `ncalrpc` RPC `RpcAdd(6,7)=13` 双进程 |
+| `fs` / `registry` | 写演示文件 / HKCU 沙箱演示值（细节见对应测试） |
+| `clipboard` | 需 `--allow-clipboard`（会清空剪贴板） |
+
+### 9.2 全量 CTest（默认非提升、不弹 UAC）
+
+| 构建 | 结果 |
+|---|---|
+| Visual Studio 18 2026 / Debug | 20/20 通过（`test_clipboard_ipc` SKIP） |
+| Visual Studio 18 2026 / Release | 20/20 通过（SKIP） |
+| Ninja / Debug（`vcvars64.bat` 环境） | 20/20 通过（SKIP） |
+
+稳定性：`test_handle_passing`、`test_sync_objects` 等跨进程用例连续多轮运行无抖动
+（`test_handle_passing` 的句柄列表验证改为“B 起始未触发 + 子进程 SetEvent(B) + 父进程检查 B 状态”，
+避免子进程句柄值与控制台句柄碰撞导致的偶发误报）。
+
+设置 `IPC_LAB_ALLOW_CLIPBOARD=1` 后 `test_clipboard_ipc` 实测通过（会清空剪贴板，测试后清理）。
+
+### 9.3 文档修正与复核（D1–D8）
+
+- `docs/Windows-IPC机制调研.md` 已按 D1–D8 修改并独立提交（commit `d047318`，2026-12-25）：
+  - D1：`WM_COPYDATA` 引用 URL 修正；D2：RPC 接口限制引用改为 Learn 规范域名；D3：26H2 博客 URL 去括号；
+  - D4：Mailslot 表述改为“伪文件 + 内存消息队列”；D5：`NtAlpc*` 标注“内部/未公开稳定 ABI，仅 L3 说明，应用用 RPC `ncalrpc`”；
+  - D6：[28]/[29] 补标；D7：版本矩阵拆为 9 列（25H2 / 26H1 新设备轴 / 26H2）；D8：`Global\` 权限按对象类型区分。
+- 复核日期：2026-12-25（修改前再次核对官方页面）。
+
+### 9.4 残留检查
+
+- `%TEMP%` 无 `ipc-lab-*` 残留目录（`ipc_delete_tree` 递归清理；Debug/Release/Ninja 三套全量运行后残留均为 0）。
+- `HKCU\Software\IPCLab`、`HKCU\Software\Classes\CLSID\{9C0D1E2F-…}`、`Interface\{IID}` 注册键测试后 `RegDeleteTreeW` 已删除（全量运行后验证 clean）。
+- 无残留命名管道/邮件槽/`Global\` 对象（测试使用唯一名并在退出时关闭句柄）；无残留子进程（Job Object `KILL_ON_JOB_CLOSE` 兜底）。
+- `check_pure_c.ps1` 通过：无 C++ 源文件、CMake 未启用 CXX、无白名单外系统库。
+- 修复记录：`IPC_SKIP` 宏内 `return` 会跳过用例的 `cleanup` 出口（曾导致 `%TEMP%\ipc-lab-fs*` 与 HKCU 注册键泄漏），相关 SKIP 路径已改为 `ipc_test_skip(...); goto cleanup` 单出口清理。
+
+### 9.5 已知限制与待验证项
+
+| 项 | 状态 | 说明 |
+|---|---|---|
+| `LockFileEx` | 环境限制 | 本机调用即访问违例（0xC0000005，C:/E: 盘复现，spike 验证）；探针子进程捕获后 SKIP 记录 |
+| COM LocalServer 跨进程激活 | 环境限制 | 服务端 `CoRegisterClassObject`（hr=0）与 HKCU 注册均验证；`CoCreateInstance` 返回 `CLASS_E_NO_SERVER`（0x80080005），多变体尝试后按实测 SKIP |
+| `ncacn_np` / `ncacn_ip_tcp` RPC | 环境限制 | 绑定/调用未完成，按 P2 规则 SKIP 并记录 |
+| 剪贴板 | opt-in | 默认 SKIP；`IPC_LAB_ALLOW_CLIPBOARD=1` 时通过（会清空剪贴板） |
+| 提权套件 `test_elevated` | 待用户确认 | 固定注册（`elevated` 标签）；`IPC_LAB_ALLOW_ELEVATION=1` + 一次 UAC 后验证 `Global\` 映射、管道模拟、AppContainer profile |
+| IPv6 / MSMQ / 包标识 | 探针记录 | 本机 IPv6 可用（TCP v6 通过）；MSMQ 未安装；无包标识 |
+
+### 9.6 环境快照（最终）
+
+| 项目 | 值 |
+|---|---|
+| OS | Windows 11 x64，build 10.0.26300（Session 1，交互式桌面） |
+| 令牌 | 未提升（`TokenElevation=0`，`TokenElevationType=3`，特权数 6，无 `SeCreateGlobalPrivilege`/`SeImpersonatePrivilege`） |
+| 编译器 | MSVC 19.50.35723.0（VS 2026 v14.50，x64） |
+| SDK / MIDL | 10.0.26100.0 / 8.01.0628 |
+| CMake / Ninja | 4.4.4 / 1.13.2 |
+| 语言 | 纯 C17（`__STDC_VERSION__ == 201710L`），无 C++/第三方库 |
+
+
 
 
 

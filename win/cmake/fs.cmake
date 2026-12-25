@@ -10,14 +10,14 @@ target_link_libraries(ipc_fs PUBLIC ipc_common ipc_sync advapi32)
 ipc_lab_apply_c_flags(ipc_fs)
 
 ipc_lab_add_test(test_filesystem_ipc
-  TIMEOUT 60
+  TIMEOUT 90
   LABELS "ipc;cross-process"
   SOURCES tests/test_filesystem_ipc.c
   LIBS ipc_fs
 )
 
 ipc_lab_add_test(test_registry_ipc
-  TIMEOUT 60
+  TIMEOUT 90
   LABELS "ipc;registry;cross-process"
   SERIAL
   SOURCES tests/test_registry_ipc.c

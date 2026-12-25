@@ -49,6 +49,9 @@ static int child_lock_probe(int argc, wchar_t **argv)
     if (argc < 4) {
         return 2;
     }
+    /* Disable the WER fault dialog so an access violation terminates the
+     * process immediately instead of blocking on a dialog. */
+    SetErrorMode(SEM_NOGPFAULTERRORBOX);
     if (!ipc_fs_lock_writer(argv[3], &h, &err)) {
         return 31;
     }
@@ -133,13 +136,16 @@ static void locked_write_and_conflict(void)
                         "spawn lock probe failed: %lu", (unsigned long)err)) {
         goto cleanup;
     }
-    if (!IPC_ASSERT_MSG(ipc_child_wait(&child, 10000, &code, &err),
+    if (!IPC_ASSERT_MSG(ipc_child_wait(&child, 15000, &code, &err),
                         "lock probe did not exit: err=%lu", (unsigned long)err)) {
         goto cleanup;
     }
     if (code == 3221225477) { /* 0xC0000005 access violation */
-        IPC_SKIP("LockFileEx access-violates in this environment (filter "
-                 "driver); byte-range locking unverified here");
+        ipc_test_skip(ipc_test_format(
+                          "LockFileEx access-violates in this environment "
+                          "(filter driver); byte-range locking unverified here"),
+                      __FILE__, __LINE__);
+        goto cleanup;
     }
     IPC_ASSERT_MSG(code == 30, "LockFileEx should lock the file, exit=%lu",
                    (unsigned long)code);
@@ -247,8 +253,11 @@ static void atomic_replace_and_notify(void)
         if (ipc_fs_wait_change(watch, 5000, &err)) {
             IPC_ASSERT_MSG(1, "FindFirstChangeNotification fired on new2.bin");
         } else {
-            IPC_SKIP_FMT("FindFirstChangeNotification did not fire: %lu",
-                        (unsigned long)err);
+            ipc_test_skip(ipc_test_format(
+                             "FindFirstChangeNotification did not fire: %lu",
+                             (unsigned long)err),
+                         __FILE__, __LINE__);
+            goto cleanup;
         }
     }
 

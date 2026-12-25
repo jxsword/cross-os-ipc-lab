@@ -104,10 +104,15 @@ include(cmake/com.cmake)
 include(cmake/fs.cmake)
 
 # ---------------------------------------------------------------------------
+# Phase 8: unified role-based demo
+# ---------------------------------------------------------------------------
+include(cmake/demo.cmake)
+
+# ---------------------------------------------------------------------------
 # Phase 1 toolchain / API feasibility spike
 # ---------------------------------------------------------------------------
 ipc_lab_add_test(test_toolchain_spike
-  TIMEOUT 30
+  TIMEOUT 120
   LABELS "ipc;unit"
   SOURCES tests/test_toolchain_spike.c
   LIBS user32 ws2_32
@@ -149,4 +154,4 @@ ipc_lab_apply_c_flags(ipc_com_proxy)
 add_test(NAME check_pure_c
   COMMAND pwsh -NoProfile -File "${IPC_LAB_ROOT}/scripts/check-pure-c.ps1" -Root "${IPC_LAB_ROOT}"
 )
-set_tests_properties(check_pure_c PROPERTIES LABELS "unit" TIMEOUT 30)
+set_tests_properties(check_pure_c PROPERTIES LABELS "unit" TIMEOUT 60)

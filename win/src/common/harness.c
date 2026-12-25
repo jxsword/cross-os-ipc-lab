@@ -1,3 +1,4 @@
+#include "ipc_lab/error.h"
 #include "ipc_lab/harness.h"
 
 static BOOL ipc_w_append(wchar_t *buf, size_t cap, const wchar_t *text)
@@ -319,6 +320,10 @@ BOOL ipc_delete_tree(const wchar_t *path)
         }
         SetFileAttributesW(path, FILE_ATTRIBUTE_NORMAL);
         if (!RemoveDirectoryW(path)) {
+            DWORD code = GetLastError();
+
+            ipc_out("ipc_delete_tree: RemoveDirectoryW(%ls) failed: %lu (%ls)\n",
+                    path, (unsigned long)code, ipc_format_win32(code));
             ok = FALSE;
         }
         return ok;

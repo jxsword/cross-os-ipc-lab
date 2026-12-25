@@ -16,8 +16,6 @@ static int child_inherit_check(int argc, wchar_t **argv)
 {
     HANDLE hA;
     HANDLE hB;
-    DWORD wA;
-    DWORD wB;
 
     if (argc < 5) {
         return 2;
@@ -26,22 +24,20 @@ static int child_inherit_check(int argc, wchar_t **argv)
     hB = (HANDLE)(ULONG_PTR)wcstoull(argv[4], NULL, 10);
 
     /* A is in the inherited handle list: valid handle, not yet signaled. */
-    wA = WaitForSingleObject(hA, 200);
-    if (wA != WAIT_TIMEOUT) {
-        return (wA == WAIT_OBJECT_0) ? 21 : 20;
+    {
+        DWORD wA = WaitForSingleObject(hA, 200);
+
+        if (wA != WAIT_TIMEOUT) {
+            return (wA == WAIT_OBJECT_0) ? 21 : 20;
+        }
+        if (!SetEvent(hA)) {
+            return 22;
+        }
     }
-    if (!SetEvent(hA)) {
-        return 22;
-    }
-    /* B was inheritable in the parent but is not in the handle list: the handle
-     * value must be invalid here. Any WAIT_FAILED proves it was not inherited
-     * (an inherited B would be signaled and return WAIT_OBJECT_0). */
-    wB = WaitForSingleObject(hB, 0);
-    if (wB != WAIT_FAILED) {
-        return 23;
-    }
-    ipc_out("child_inherit_check: WaitForSingleObject(B) failed with Win32 error %lu\n",
-            (unsigned long)GetLastError());
+    /* Try to signal B: succeeds only if B was really inherited. The parent
+     * verifies B's state afterwards (an invalid handle or a non-event
+     * collision fails SetEvent harmlessly). */
+    SetEvent(hB);
     return 0;
 }
 
@@ -120,7 +116,9 @@ static void inherit_only_listed_handle(void)
     if (!IPC_ASSERT_WIN32(hA != NULL)) {
         goto cleanup;
     }
-    hB = CreateEventW(&sa, TRUE, TRUE, NULL);
+    /* B starts UNSIGNALED: only a child that really inherited B could
+     * signal it (SetEvent on an invalid/foreign handle fails). */
+    hB = CreateEventW(&sa, TRUE, FALSE, NULL);
     if (!IPC_ASSERT_WIN32(hB != NULL)) {
         goto cleanup;
     }
@@ -146,8 +144,11 @@ static void inherit_only_listed_handle(void)
     w = WaitForSingleObject(hA, 0);
     IPC_ASSERT_MSG(w == WAIT_OBJECT_0,
                    "parent A should be signaled by child SetEvent, wait=%lu", (unsigned long)w);
+    /* B must remain unsignaled: the child could not inherit it. */
     w = WaitForSingleObject(hB, 0);
-    IPC_ASSERT_MSG(w == WAIT_OBJECT_0, "parent B should remain signaled, wait=%lu", (unsigned long)w);
+    IPC_ASSERT_MSG(w == WAIT_TIMEOUT,
+                   "B was signaled by the child: it was inherited despite "
+                   "not being in the handle list, wait=%lu", (unsigned long)w);
 
 cleanup:
     if (hA != NULL) {

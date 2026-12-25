@@ -114,8 +114,12 @@ static void com_local_server(void)
         /* COM's cross-process LocalServer activation is environment-
          * limited in this setup (server-side CoRegisterClassObject and HKCU
          * registration both verified working). Document and skip. */
-        IPC_SKIP_FMT("COM LocalServer activation unavailable in this "
-                     "environment: HRESULT 0x%08lX", (unsigned long)err);
+        ipc_test_skip(ipc_test_format(
+                          "COM LocalServer activation unavailable in this "
+                          "environment: HRESULT 0x%08lX",
+                          (unsigned long)err),
+                      __FILE__, __LINE__);
+        goto cleanup;
     }
     if (!IPC_ASSERT_MSG(unk != NULL,
                         "COM LocalServer exercise failed: %lu (%ls)",
