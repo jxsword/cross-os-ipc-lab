@@ -61,6 +61,7 @@ fi
 BAD_LINK=()
 while IFS= read -r args; do
     [[ -z "$args" ]] && continue
+    args="${args//\"/}" # 剥掉 CMake 引号，避免 token 粘连
     tokens=($args)
     i=0
     while [[ $i -lt ${#tokens[@]} ]]; do
