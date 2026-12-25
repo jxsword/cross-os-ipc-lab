@@ -15,7 +15,7 @@ ipc_lab_add_test(test_pipe_fifo
   LIBS ipc_pipe_fifo
 )
 
-# --- M06: AF_UNIX (stream/DGRAM, SCM_RIGHTS, LOCAL_PEEREID) ---
+# --- M06: AF_UNIX (stream/DGRAM, SCM_RIGHTS, LOCAL_PEERPID/LOCAL_PEERCRED) ---
 add_library(ipc_af_unix STATIC
   src/ipc/af_unix_ipc.c
 )

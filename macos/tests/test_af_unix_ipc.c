@@ -3,7 +3,8 @@
  *   - socketpair stream 读写；DGRAM 数据报边界保持
  *   - 具名 bind/connect（dgram sendto/recvfrom、stream listen/accept）
  *   - SCM_RIGHTS 传 fd：同进程 socketpair + 跨进程 listener
- *   - LOCAL_PEEREID 对端身份：父子双向断言 pid/uid
+ *   - LOCAL_PEERPID/LOCAL_PEERCRED 对端身份：父子双向断言 pid/uid
+ *     （SDK 26 无 LOCAL_PEEREID/struct unpcbid，调研档问题 #2 证据）
  * 子进程角色经 --child 分派（harness）。
  */
 #include "ipc_lab/common.h"

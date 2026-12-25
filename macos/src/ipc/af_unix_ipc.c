@@ -198,38 +198,33 @@ int ipc_unix_recv_fd(int sock, int *out_fd)
 
 int ipc_unix_peer_ids(int sock, pid_t *pid, uid_t *uid, gid_t *gid)
 {
-    struct unpcbid peid;
-    socklen_t len = sizeof(peid);
+    /*
+     * macOS 无 LOCAL_PEEREID/struct unpcbid（FreeBSD 专属，SDK 26 头文件实证，
+     * 调研档问题 #2 证据）；对端身份 = LOCAL_PEERPID（pid_t）+ LOCAL_PEERCRED
+     * （struct xucred：uid/gid；macOS 版 xucred 无 cr_pid，故 pid 单独取）。
+     */
+    if (pid != NULL) {
+        pid_t peer = -1;
+        socklen_t plen = sizeof(peer);
 
-    if (getsockopt(sock, SOL_LOCAL, LOCAL_PEEREID, &peid, &len) == 0) {
-        if (pid != NULL) {
-            *pid = peid.unp_pid;
+        if (getsockopt(sock, SOL_LOCAL, LOCAL_PEERPID, &peer, &plen) != 0) {
+            peer = -1;
         }
-        if (uid != NULL) {
-            *uid = peid.unp_uid;
-        }
-        if (gid != NULL) {
-            *gid = peid.unp_gid;
-        }
-        return 0;
+        *pid = peer;
     }
-    /* 回退：LOCAL_PEERCRED（struct xucred；macOS 无 SO_PEERCRED，cr_pid 视系统版本） */
-    {
+    if (uid != NULL || gid != NULL) {
         struct xucred cred;
         socklen_t clen = sizeof(cred);
 
-        if (getsockopt(sock, SOL_LOCAL, LOCAL_PEERCRED, &cred, &clen) == 0) {
-            if (pid != NULL) {
-                *pid = -1; /* xucred 路径不保证可得 pid */
-            }
-            if (uid != NULL) {
-                *uid = cred.cr_uid;
-            }
-            if (gid != NULL) {
-                *gid = cred.cr_groups[0];
-            }
-            return 0;
+        if (getsockopt(sock, SOL_LOCAL, LOCAL_PEERCRED, &cred, &clen) != 0) {
+            return -1;
+        }
+        if (uid != NULL) {
+            *uid = cred.cr_uid;
+        }
+        if (gid != NULL) {
+            *gid = cred.cr_groups[0];
         }
     }
-    return -1;
+    return 0;
 }

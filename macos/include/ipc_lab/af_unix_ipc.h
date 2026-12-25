@@ -28,7 +28,8 @@ int ipc_unix_dgram_send_to(int fd, const char *path, const void *buf, size_t len
 int ipc_unix_send_fd(int sock, int fd);
 int ipc_unix_recv_fd(int sock, int *out_fd);
 
-/* 对端身份：优先 LOCAL_PEEREID（struct unpcbid，含 pid）；回退 LOCAL_PEERCRED（pid 置 -1）。 */
+/* 对端身份：LOCAL_PEERPID（pid）+ LOCAL_PEERCRED（struct xucred：uid/gid）。
+ * 注：macOS 无 LOCAL_PEEREID/struct unpcbid（FreeBSD 专属，SDK 26 头文件实证）——调研档问题 #2 证据。 */
 int ipc_unix_peer_ids(int sock, pid_t *pid, uid_t *uid, gid_t *gid);
 
 #endif /* IPC_LAB_AF_UNIX_IPC_H */
