@@ -30,9 +30,24 @@ int ipc_xpc_write_launchd_plist(const char *plist_path, const char *service_name
                                 const char *helper_arg0, const char *helper_arg1,
                                 const char *helper_arg2);
 
+/*
+ * launchd plist 运行时生成（M13：生命周期强化）。
+ * keep_alive != 0 → KeepAlive=true（进程退出即重启）；throttle_sec > 0 → ThrottleInterval。
+ */
+int ipc_xpc_write_launchd_plist_keepalive(const char *plist_path, const char *service_name,
+                                          const char *helper_arg0, const char *helper_arg1,
+                                          const char *helper_arg2,
+                                          int keep_alive, int throttle_sec);
+
 /* launchctl bootstrap gui/$(id -u)；成功返回 0。 */
 int ipc_xpc_launchctl_bootstrap_gui(const char *plist_path);
 /* launchctl bootout 清理（幂等，失败不视为错误）。 */
 void ipc_xpc_launchctl_bootout_gui(const char *service_name);
+
+/* launchctl kickstart -k gui/$(id -u)/<label>：杀掉并立即重启服务（M13）。 */
+int ipc_xpc_launchctl_kickstart_kill(const char *service_name);
+
+/* launchctl print gui/$(id -u)/<label> 解析当前服务 pid（M13）。失败返回 -1。 */
+int ipc_xpc_launchctl_print_pid(const char *service_name, pid_t *out_pid);
 
 #endif /* IPC_LAB_XPC_SERVICE_H */

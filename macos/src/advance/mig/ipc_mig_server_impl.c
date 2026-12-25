@@ -13,22 +13,22 @@
 #error "This project is pure C17; C++ is not allowed."
 #endif
 
-/* 例程实现：对入参数组求和（dataCnt 为元素数）。 */
-kern_return_t ipc_mig_srv_ping(mach_port_t server_port,
-                               ipc_mig_data_t data,
-                               mach_msg_type_number_t dataCnt,
-                               int *sum)
+kern_return_t ipc_mig_srv_ping(mach_port_t server_port, int a, int b, int *sum)
 {
-    mach_msg_type_number_t i;
-    int acc = 0;
-
     (void)server_port;
     if (sum == NULL) {
         return KERN_INVALID_ARGUMENT;
     }
-    for (i = 0; i < dataCnt; i++) {
-        acc += data[i];
+    *sum = a + b;
+    return KERN_SUCCESS;
+}
+
+kern_return_t ipc_mig_srv_twice(mach_port_t server_port, int v, int *r)
+{
+    (void)server_port;
+    if (r == NULL) {
+        return KERN_INVALID_ARGUMENT;
     }
-    *sum = acc;
+    *r = v * 2;
     return KERN_SUCCESS;
 }

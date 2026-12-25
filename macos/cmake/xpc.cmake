@@ -17,6 +17,15 @@ ipc_lab_add_test(test_xpc_service
   LIBS ipc_xpc_service
 )
 
+# --- M13: launchd 生命周期强化（KeepAlive/ThrottleInterval/kickstart -k） ---
+ipc_lab_add_test(test_launchd
+  TIMEOUT 120
+  LABELS "ipc;xpc;launchd"
+  SERIAL
+  SOURCES tests/test_launchd.c
+  LIBS ipc_xpc_service
+)
+
 # --- M01 补充: 跨进程 send-right（bootstrap 换位，skip 守卫） ---
 ipc_lab_add_test(test_mach_port_cross
   TIMEOUT 60

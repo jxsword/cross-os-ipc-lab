@@ -1,10 +1,14 @@
 /*
  * M11: MIG 接口定义（调研档 §2.3）。
  * mig（Xcode CLT 自带）在 CMake 构建期生成 client/server 桩；
- * 本子系统仅一个求和 RPC，验证「.defs → 生成桩 → client/server RPC」全链路。
+ * 本子系统两个内建类型例程，验证「.defs → 生成桩 → client/server RPC」全链路。
  *
- * ServerPrefix/UserPrefix 分离两侧符号：client stub 与 server 侧用户实现
- * 若同名会在同库链接时冲突（MIG 惯例两侧各加前缀）。
+ * ServerPrefix/UserPrefix 分离两侧符号（CI 实证：生成的分发代码调用
+ * ipc_mig_srv_ping —— 前缀语义与预期一致）。
+ *
+ * 已知陷阱（CI 实证，留档）：`type T = array [] of int` 生成代码引用
+ * `ipc_mig_data_t` 但不产出 typedef，需自行提供 C 头并被生成头可见；
+ * 本子系统改用内建 int 例程规避（数组/OOL 版本留待后续）。
  */
 subsystem ipc_lab_mig 41000;
 
@@ -14,10 +18,13 @@ UserPrefix ipc_mig_cli_;
 #include <mach/std_types.defs>
 #include <mach/mach_types.defs>
 
-type ipc_mig_data_t = array [] of int;
-
 routine ping(
-        server  : mach_port_t;
-    in  data    : ipc_mig_data_t;
-    out sum     : int
+    in  a   : int;
+    in  b   : int;
+    out sum : int
+);
+
+routine twice(
+    in  v   : int;
+    out r   : int
 );

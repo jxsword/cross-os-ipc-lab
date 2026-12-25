@@ -1,6 +1,7 @@
 #include "ipc_lab/xpc_service.h"
 
 #include <dispatch/dispatch.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -107,6 +108,49 @@ int ipc_xpc_write_launchd_plist(const char *plist_path, const char *service_name
     return (n > 0) ? 0 : -1;
 }
 
+int ipc_xpc_write_launchd_plist_keepalive(const char *plist_path, const char *service_name,
+                                          const char *helper_arg0, const char *helper_arg1,
+                                          const char *helper_arg2,
+                                          int keep_alive, int throttle_sec)
+{
+    FILE *f = fopen(plist_path, "w");
+    int n;
+
+    if (f == NULL) {
+        return -1;
+    }
+    n = fprintf(f,
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
+                "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+                "<plist version=\"1.0\">\n"
+                "<dict>\n"
+                "  <key>Label</key>\n"
+                "  <string>%s</string>\n"
+                "  <key>MachServices</key>\n"
+                "  <dict>\n"
+                "    <key>%s</key>\n"
+                "    <true/>\n"
+                "  </dict>\n"
+                "  <key>KeepAlive</key>\n"
+                "  <%s/>\n"
+                "  <key>ThrottleInterval</key>\n"
+                "  <integer>%d</integer>\n"
+                "  <key>ProgramArguments</key>\n"
+                "  <array>\n"
+                "    <string>%s</string>\n"
+                "    <string>%s</string>\n"
+                "    <string>%s</string>\n"
+                "  </array>\n"
+                "</dict>\n"
+                "</plist>\n",
+                service_name, service_name,
+                keep_alive ? "true" : "false", throttle_sec,
+                helper_arg0, helper_arg1, helper_arg2);
+    fclose(f);
+    return (n > 0) ? 0 : -1;
+}
+
 int ipc_xpc_launchctl_bootstrap_gui(const char *plist_path)
 {
     pid_t pid = fork();
@@ -163,4 +207,110 @@ void ipc_xpc_launchctl_bootout_gui(const char *service_name)
         _exit(127);
     }
     (void)waitpid(pid, &status, 0);
+}
+
+/* fork+exec launchctl，收集 stdout 到 buf（供 print 解析）。 */
+static int ipc_xpc_launchctl_capture(const char **args, char *buf, size_t cap)
+{
+    int pipefd[2];
+    pid_t pid;
+    int status = 0;
+
+    if (pipe(pipefd) != 0) {
+        return -1;
+    }
+    pid = fork();
+    if (pid < 0) {
+        close(pipefd[0]);
+        close(pipefd[1]);
+        return -1;
+    }
+    if (pid == 0) {
+        char *argv[8];
+        int i = 0;
+
+        close(pipefd[0]);
+        dup2(pipefd[1], STDOUT_FILENO);
+        close(pipefd[1]);
+        while (args[i] != NULL && i < 7) {
+            argv[i] = (char *)args[i];
+            i++;
+        }
+        argv[i] = NULL;
+        execvp("launchctl", argv);
+        _exit(127);
+    }
+    close(pipefd[1]);
+    if (buf != NULL && cap > 0) {
+        size_t off = 0;
+        ssize_t n;
+
+        while (off < cap - 1 &&
+               (n = read(pipefd[0], buf + off, cap - 1 - off)) > 0) {
+            off += (size_t)n;
+        }
+        buf[off] = '\0';
+    }
+    close(pipefd[0]);
+    if (waitpid(pid, &status, 0) < 0) {
+        return -1;
+    }
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        return -1;
+    }
+    return 0;
+}
+
+int ipc_xpc_launchctl_kickstart_kill(const char *service_name)
+{
+    char uid_str[32];
+    char target[256];
+    const char *args[5];
+
+    if (service_name == NULL) {
+        errno = EINVAL;
+        return -1;
+    }
+    snprintf(uid_str, sizeof(uid_str), "%d", (int)geteuid());
+    snprintf(target, sizeof(target), "gui/%s/%s", uid_str, service_name);
+    args[0] = "launchctl";
+    args[1] = "kickstart";
+    args[2] = "-k";
+    args[3] = target;
+    args[4] = NULL;
+    return ipc_xpc_launchctl_capture(args, NULL, 0);
+}
+
+int ipc_xpc_launchctl_print_pid(const char *service_name, pid_t *out_pid)
+{
+    char uid_str[32];
+    char target[256];
+    const char *args[5];
+    char buf[8192];
+    const char *p;
+    pid_t found;
+
+    if (service_name == NULL || out_pid == NULL) {
+        errno = EINVAL;
+        return -1;
+    }
+    snprintf(uid_str, sizeof(uid_str), "%d", (int)geteuid());
+    snprintf(target, sizeof(target), "gui/%s/%s", uid_str, service_name);
+    args[0] = "launchctl";
+    args[1] = "print";
+    args[2] = target;
+    args[3] = NULL;
+    if (ipc_xpc_launchctl_capture(args, buf, sizeof(buf)) != 0) {
+        return -1;
+    }
+    p = strstr(buf, "pid = ");
+    if (p == NULL) {
+        return -1;
+    }
+    found = (pid_t)atoi(p + 6);
+    if (found <= 0) {
+        return -1;
+    }
+    *out_pid = found;
+    return 0;
 }
