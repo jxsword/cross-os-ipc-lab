@@ -64,3 +64,8 @@ ipc_lab_add_test(test_toolchain_spike
   LABELS "ipc;unit"
   SOURCES tests/test_toolchain_spike.c
 )
+
+# ---------------------------------------------------------------------------
+# S1 步骤2: BSD 批量 (M05 pipe/FIFO、M06 AF_UNIX、M07 SysV SHM+XSI sem、M08 POSIX shm)
+# ---------------------------------------------------------------------------
+include(cmake/bsd.cmake)

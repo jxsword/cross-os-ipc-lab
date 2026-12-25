@@ -39,4 +39,10 @@ bool ipc_env_flag(const char *name);
 /* 单调时钟毫秒值（harness 超时基准）。 */
 uint64_t ipc_now_ms(void);
 
+/* 全量写循环（处理 EINTR/部分写）。成功返回 0；失败返回 -1（errno 置位）。 */
+int ipc_write_full(int fd, const void *buf, size_t len);
+
+/* 恰好读满 len 字节；错误或意外 EOF 返回 -1（errno 置位）。 */
+int ipc_read_full(int fd, void *buf, size_t len);
+
 #endif /* IPC_LAB_COMMON_H */
