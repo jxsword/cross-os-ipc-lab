@@ -90,11 +90,12 @@ int ipc_mach_send_simple(mach_port_t send, const char *payload, unsigned timeout
         return -1;
     }
     memset(&m, 0, sizeof(m));
-    /* 线上消息只含头 + 实际 payload：接收侧需容纳 msg+trailer，pad 不上线
-     *（实证：满尺寸 664 消息会因 msg+trailer > rcv_size 触发 MACH_RCV_TOO_LARGE） */
+    /* 线上消息只含头 + 实际 payload，且 msgh_size 必须 8 字节对齐
+     *（XNU 校验：非对齐 → MACH_SEND_INVALID_HEADER；接收侧需容纳 msg+trailer，pad 不上线） */
     m.head.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0);
     m.head.msgh_size =
-        (mach_msg_size_t)(offsetof(ipc_mach_simple_msg_t, payload) + (mach_msg_size_t)len + 1);
+        (mach_msg_size_t)(((offsetof(ipc_mach_simple_msg_t, payload) + (mach_msg_size_t)len + 1 + 7) &
+                          ~(mach_msg_size_t)7);
     m.head.msgh_remote_port = send;
     m.head.msgh_local_port = MACH_PORT_NULL;
     m.head.msgh_voucher_port = 0;

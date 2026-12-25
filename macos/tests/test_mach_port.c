@@ -52,6 +52,9 @@ static void test_port_create_and_roundtrip_threads(void)
     int i;
 
     IPC_ASSERT(ipc_mach_port_create_pair(&recv, &send) == 0);
+    /* 默认 qlimit=5 远小于 100 条消息——主线程发送快于 server 排空，撞满队列会
+     * MACH_SEND_TIMED_OUT；显式放宽队列上限（qlimit 上限 MACH_PORT_QLIMIT_MAX） */
+    IPC_ASSERT(ipc_mach_port_set_qlimit(recv, 256) == 0);
     sa.recv = recv;
     sa.count = 100;
     sa.failed = 0;
@@ -174,8 +177,9 @@ static void test_dead_name_notification(void)
 
     IPC_ASSERT(ipc_mach_port_create_pair(&recv, &send) == 0);
     IPC_ASSERT(ipc_mach_dead_name_arm(send, &notify) == 0);
-    /* 同名下 dealloc 一次释放 receive+send 引用 → port 死亡 → 通知送达 notify */
+    /* 同名 receive+send 权利全部释放 → port 死亡 → 通知送达 notify */
     IPC_ASSERT(mach_port_deallocate(mach_task_self(), recv) == KERN_SUCCESS);
+    IPC_ASSERT(mach_port_deallocate(mach_task_self(), send) == KERN_SUCCESS);
     IPC_ASSERT(ipc_mach_dead_name_wait(notify, &dead, 5000) == 0);
     IPC_ASSERT_MSG(dead == (mach_port_name_t)send, "dead name=%u expect %u",
                    (unsigned)dead, (unsigned)send);
