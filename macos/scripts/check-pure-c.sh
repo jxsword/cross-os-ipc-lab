@@ -66,12 +66,14 @@ while IFS= read -r args; do
     while [[ $i -lt ${#tokens[@]} ]]; do
         tok="${tokens[$i]}"
         case "$tok" in
-            PRIVATE|PUBLIC|INTERFACE|\$\{name\}|\$\{ARGN\}|c|pthread|ipc_*|test_*|ipc_demo) i=$((i+1)); continue ;;
+            PRIVATE|PUBLIC|INTERFACE|\$\{name\}|\$\{target\}|\$\{ARGN\}|\$\{ARG_LIBS\}|c|pthread|ipc_*|test_*|ipc_demo) i=$((i+1)); continue ;;
+            \$*|\<*) i=$((i+1)); continue ;; # 生成器表达式/变量引用整体跳过
             -framework) i=$((i+2)); continue ;; # 下一 token 为系统框架名
             *) BAD_LINK+=("$tok"); i=$((i+1)) ;;
         esac
     done
-done < <(sed -n 's/.*target_link_libraries(\([^)]*\)).*/\1/p' "$ROOT/CMakeLists.txt" "$ROOT/cmake"/*.cmake 2>/dev/null)
+done < <(grep -hE 'target_link_libraries\(' "$ROOT/CMakeLists.txt" "$ROOT/cmake"/*.cmake 2>/dev/null \
+        | sed -n 's/.*target_link_libraries(\([^)]*\)).*/\1/p')
 if ((${#BAD_LINK[@]} > 0)); then
     fail "链接了白名单外的库: ${BAD_LINK[*]}"
 else
