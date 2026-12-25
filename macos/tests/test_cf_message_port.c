@@ -58,6 +58,16 @@ static void ipc_cfmp_invalidated(CFMessagePortRef port, void *info)
     atomic_store(&ctx->invalidated, 1);
 }
 
+/* 子进程侧（远端端口）失效回调：info 为 NULL，不可解引用 */
+static _Atomic int g_child_invalidated = 0;
+
+static void ipc_cfmp_child_invalidated(CFMessagePortRef port, void *info)
+{
+    (void)port;
+    (void)info;
+    atomic_store(&g_child_invalidated, 1);
+}
+
 static void test_cfmp_roundtrip_cross_process(void)
 {
     ipc_cfmp_ctx ctx;
@@ -84,7 +94,7 @@ static void test_cfmp_roundtrip_cross_process(void)
     }
     memset(&ctx, 0, sizeof(ctx));
     queue = dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0);
-    local = ipc_cfmp_create_local(cfname, ipc_cfmp_callout, NULL);
+    local = ipc_cfmp_create_local(cfname, ipc_cfmp_callout, &ctx);
     IPC_ASSERT(local != NULL);
     if (local == NULL) {
         CFRelease(cfname);
@@ -149,7 +159,7 @@ static void test_cfmp_invalidation(void)
     }
     memset(&ctx, 0, sizeof(ctx));
     queue = dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0);
-    local = ipc_cfmp_create_local(cfname, ipc_cfmp_callout, NULL);
+    local = ipc_cfmp_create_local(cfname, ipc_cfmp_callout, &ctx);
     IPC_ASSERT(local != NULL);
     if (local == NULL) {
         CFRelease(cfname);
@@ -253,6 +263,8 @@ static int run_child_role(int argc, char **argv)
             CFRelease(cfname);
             return 3;
         }
+        /* 子进程侧失效回调：父进程 invalidate 本地端口后远端收到失效通知 */
+        CFMessagePortSetInvalidationCallBack(remote, ipc_cfmp_child_invalidated);
         /* 远端端口失效会触发 RunLoop 源；跑 RunLoop 直到失效或超时 */
         rl = CFRunLoopGetCurrent();
         {
@@ -265,7 +277,7 @@ static int run_child_role(int argc, char **argv)
             }
             while (ipc_now_ms() < deadline) {
                 CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.25, false);
-                if (src != NULL && atomic_load(&ctx.invalidated) != 0) {
+                if (src != NULL && atomic_load(&g_child_invalidated) != 0) {
                     break;
                 }
             }
@@ -276,7 +288,7 @@ static int run_child_role(int argc, char **argv)
         }
         CFRelease(remote);
         CFRelease(cfname);
-        return rc;
+        return g_child_invalidated ? 0 : 4;
     }
     return 99;
 }
