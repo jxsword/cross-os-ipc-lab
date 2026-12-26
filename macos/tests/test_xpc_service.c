@@ -6,7 +6,7 @@
  *     not messages）→ 在对端连接上注册消息处理器并 resume → 收到字典并回 reply
  *   - 连接失效：helper 退出 → 对端连接 invalidation 事件
  *   - 失效重连：同一 listener 先后两次 helper 会话（launchd 按需路由）
- *   - fd 传递：helper 经字典 xpc_fd_create 传 fd，listener 侧 xpc_fd 提取读验
+ *   - fd 传递：helper 经字典 xpc_fd_create 传 fd，listener 侧 xpc_fd_dup 提取读验
  *   - endpoint 传递（官方模式）：匿名 listener → xpc_endpoint_create →
  *     经既有 peer 连接下发 → helper create_from_endpoint 反向通信
  *   - peer requirement 调用级验证：listener 设 xpc_connection_set_peer_code_signing_requirement
@@ -85,7 +85,7 @@ static void ipc_xpc_peer_event_fn(xpc_object_t event)
         const char *marker = xpc_dictionary_get_string(event, "marker");
 
         if (xfd != NULL && xpc_get_type(xfd) == XPC_TYPE_FD && marker != NULL) {
-            int fd = xpc_fd(xfd);
+            int fd = xpc_fd_dup(xfd); /* dup 语义，调用方负责 close */
             char buf[64];
             ssize_t n;
 
@@ -97,6 +97,7 @@ static void ipc_xpc_peer_event_fn(xpc_object_t event)
                         atomic_store(&g_ctx.got_fd_ok, 1);
                     }
                 }
+                close(fd);
             }
         }
     }
@@ -373,7 +374,7 @@ static void test_xpc_reconnect(void)
     ipc_delete_tree(dir);
 }
 
-/* ---- 用例3: fd 传递（xpc_fd_create / xpc_fd） ---- */
+/* ---- 用例3: fd 传递（xpc_fd_create / xpc_fd_dup） ---- */
 
 static void test_xpc_fd_pass(void)
 {

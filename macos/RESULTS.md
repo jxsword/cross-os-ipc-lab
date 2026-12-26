@@ -55,6 +55,13 @@
 - launchd gui 域在 headless runner 可用（`launchctl bootstrap gui/$(id -u)`，M02 通过）。
 - `shm_open` 对象 `st_size` 可能按页取整（断言放宽为 ≥ 申请值）。
 
+## 记录性偏差（对 PLAN.md）
+
+- CI workflow 在 §8 原文基础上为两 job 增 `-DIPC_LAB_ENABLE_BENCH=ON`：M16 bench 冒烟纳入每轮验证（Configure 日志曾实证选项默认 OFF 导致 bench 未纳入，故透传）。
+- PLAN §9 可选项「curl support.apple.com 官方版本页快照」未实施（非阻塞项；peer requirement 版本已由 SDK 头探针定稿为 12.0+）。
+- M01「可选探索：fork 前 TASK_BOOTSTRAP_PORT 换位」以 `bootstrap_register` 换位替代实现且真实通过（README 矩阵 M01 行）。
+- PLAN §4 目录规划中 `run-all.sh` 已补齐（对齐 ubuntu 形状，增 `--sanitize`）。
+
 ## 遗留（待用户批复）
 
 - 调研档 §3 问题清单 13 条已按 CI 实证修订（docs 提交 e2645ce，2026-12-26），后续如再获新实证另行提请。

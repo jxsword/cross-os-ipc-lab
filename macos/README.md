@@ -35,6 +35,12 @@ sanitizer：`-DIPC_LAB_SANITIZE=address,undefined`。
 | kqueue 统一事件面 | ✅ M09 | `test_kqueue_ipc` | EVFILT_READ/MACHPORT（代收模式）/PROC/USER |
 | 公共库/harness | ✅ M10 | `test_common`、`test_toolchain_spike` | posix_spawn+`--child` 分派、唯一名、超时 SIGKILL |
 | 负向能力探针 | ✅ M10b | `test_probes`、`probe_sdk_apis` | mqueue/sem_init/SO_PEERCRED/抽象命名空间 |
+| MIG 生成桩 RPC | ✅ M11（S2） | `test_mig` | Release 真实通过；sanitizer 守卫 skip（ASan×合并 send+rcv stub 死锁，exit 77） |
+| fileport fd↔port | ✅ M12（S2） | `test_fileport` | SPI 实测可用；`makeport(-1)` 返回 EINVAL（非 EBADF） |
+| launchd 生命周期强化 | ✅ M13（S2） | `test_launchd` | KeepAlive/ThrottleInterval/`kickstart -k` 重启验证（真实通过） |
+| Apple Events | ✅ M14（S2） | `test_apple_events` | AESendMessage 自发；headless 行为非确定（一绿一 skip，守卫覆盖） |
+| Pasteboard C API | ✅ M15（S2） | `test_pasteboard` | 私有唯一剪贴板写读；SDK 26 不再导出 `kPasteboardUnique`（本地 CFSTR 兜底） |
+| 基准 + 能力探针 | ✅ M16（S2） | `ipc_bench_smoke`、`probe_sdk_apis` | mach_msg/pipe/uds/shm 往返基准（`IPC_LAB_ENABLE_BENCH`）；bootstrap_register/fileport 探针 |
 | App Sandbox | ❌ 未实施 | — | CI 无沙箱/签名环境，`sandbox-exec` 已弃用；原理见调研档 §6 |
 
 ## ObjC-only 机制映射（README 限定纯 C，不实现）

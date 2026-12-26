@@ -1,24 +1,36 @@
 /*
- * 统一演示（对齐 win/ubuntu 的 ipc_demo）：串跑 S1 已实现机制。
+ * 统一演示（对齐 win/ubuntu 的 ipc_demo）：串跑 S1+S2 已实现机制。
  * 用法：ipc_demo          —— 依次演示各机制（子进程角色经 --child 分派）
  *       ipc_demo --list   —— 列出机制
  * XPC/launchd 演示需 launchd 服务注册，headless 环境以 SKIP 提示（原理见 README）。
+ * S2：fileport / MIG（mig 可用时经 IPC_DEMO_HAS_MIG 启用）/ Pasteboard / Apple Events。
  */
 #include "ipc_lab/common.h"
 #include "ipc_lab/error.h"
 #include "ipc_lab/harness.h"
 #include "ipc_lab/af_unix_ipc.h"
+#include "ipc_lab/apple_events.h"
 #include "ipc_lab/cf_message_port.h"
 #include "ipc_lab/cf_notify.h"
+#include "ipc_lab/fileport.h"
 #include "ipc_lab/kqueue_ipc.h"
 #include "ipc_lab/mach_port.h"
+#include "ipc_lab/pasteboard.h"
 #include "ipc_lab/pipe_fifo.h"
 #include "ipc_lab/posix_shm.h"
 #include "ipc_lab/sysv_shm.h"
 
 #include <dispatch/dispatch.h>
+#include <fcntl.h>
 #include <string.h>
 #include <sys/socket.h>
+
+#ifdef IPC_DEMO_HAS_MIG
+#include "ipc_mig_user.h"
+#include "ipc_mig_server.h"
+
+#include <pthread.h>
+#endif
 
 static void demo_pipe(void)
 {
@@ -335,6 +347,119 @@ static void demo_xpc(void)
             "自动化验证见 test_xpc_service，CI 已验证通过）\n");
 }
 
+/* --- S2 M12: fileport fd↔port 往返 --- */
+static void demo_fileport(void)
+{
+    char dir[IPC_LAB_PATH_MAX];
+    char path[IPC_LAB_PATH_MAX * 2];
+    int fd1 = -1;
+    int fd2 = -1;
+    mach_port_t fp = MACH_PORT_NULL;
+    char buf[64];
+
+    ipc_out("[fileport] ");
+    if (ipc_create_temp_dir(dir, sizeof(dir), "DemoFP") != 0 ||
+        snprintf(path, sizeof(path), "%s/d.fp", dir) < 0) {
+        ipc_out("tempdir failed\n");
+        return;
+    }
+    fd1 = open(path, O_RDWR | O_CREAT | O_TRUNC, 0600);
+    if (fd1 < 0 || ipc_write_full(fd1, "fp-demo", 7) != 0) {
+        ipc_out("prepare failed: %s\n", ipc_format_last_errno());
+        goto out;
+    }
+    if (ipc_fileport_makeport(fd1, &fp) != 0) {
+        ipc_out("makeport unavailable: %s\n", ipc_format_last_errno());
+        goto out;
+    }
+    if (ipc_fileport_makefd(fp, &fd2) != 0) {
+        ipc_out("makefd failed: %s\n", ipc_format_last_errno());
+        goto out;
+    }
+    {
+        ssize_t n = pread(fd2, buf, 7, 0);
+
+        ipc_out("fd→port→fd roundtrip '%.*s' %s\n", (int)((n > 0) ? n : 0), buf,
+                (n == 7 && strncmp(buf, "fp-demo", 7) == 0) ? "OK" : "MISMATCH");
+    }
+out:
+    if (fd2 >= 0) {
+        close(fd2);
+    }
+    if (fd1 >= 0) {
+        close(fd1);
+    }
+    if (MACH_PORT_VALID(fp)) {
+        mach_port_deallocate(mach_task_self(), fp);
+    }
+    ipc_delete_tree(dir);
+}
+
+/* --- S2 M11: MIG 生成桩 RPC（mig 可用时编译） --- */
+#ifdef IPC_DEMO_HAS_MIG
+static void *demo_mig_server_thread(void *arg)
+{
+    mach_port_t recv = *(mach_port_t *)arg;
+
+    (void)mach_msg_server(ipc_lab_mig_server, 4096, recv, 0);
+    return NULL;
+}
+
+static void demo_mig(void)
+{
+    mach_port_t recv = MACH_PORT_NULL;
+    mach_port_t send = MACH_PORT_NULL;
+    pthread_t th;
+    int sum = -1;
+    kern_return_t kr;
+
+    ipc_out("[mig] ");
+    if (ipc_mach_port_create_pair(&recv, &send) != 0 ||
+        pthread_create(&th, NULL, demo_mig_server_thread, &recv) != 0) {
+        ipc_out("setup failed\n");
+        return;
+    }
+    (void)pthread_detach(th);
+    kr = ipc_mig_cli_ping(send, 40, 2, &sum);
+    ipc_out("cli_ping(40,2) kr=0x%x sum=%d %s\n", (unsigned)kr, sum,
+            (kr == KERN_SUCCESS && sum == 42) ? "OK" : "FAIL");
+}
+#endif /* IPC_DEMO_HAS_MIG */
+
+/* --- S2 M15: Pasteboard 私有剪贴板写读 --- */
+static void demo_pasteboard(void)
+{
+    PasteboardRef pb = NULL;
+    char buf[64];
+    int st;
+
+    ipc_out("[pasteboard] ");
+    st = ipc_pb_create_unique(&pb);
+    if (st != 0 || pb == NULL) {
+        ipc_out("create failed: %d\n", st);
+        return;
+    }
+    st = ipc_pb_write_text(pb, "pb-demo-42");
+    if (st != 0) {
+        ipc_out("write failed: %d\n", st);
+        CFRelease(pb);
+        return;
+    }
+    st = ipc_pb_read_text(pb, buf, sizeof(buf));
+    ipc_out("roundtrip '%s' %s\n", (st == 0) ? buf : "(read failed)",
+            (st == 0 && strcmp(buf, "pb-demo-42") == 0) ? "OK" : "FAIL");
+    CFRelease(pb);
+}
+
+/* --- S2 M14: Apple Events 自发（kAENoReply） --- */
+static void demo_apple_events(void)
+{
+    int err = ipc_ae_send_self_nowait(0x6970636C /* 'ipcl' */, 0x7464656D /* 'tdem' */);
+
+    ipc_out("[apple-events] AESendMessage self no-reply err=%d %s\n", err,
+            (err == 0) ? "OK" : "(headless/TCC 受限，见 README)");
+}
+
 static void (*g_demos[])(void) = {
     demo_pipe,
     demo_fifo,
@@ -346,11 +471,22 @@ static void (*g_demos[])(void) = {
     demo_cfmp,
     demo_distnotify,
     demo_xpc,
+    demo_fileport,
+#ifdef IPC_DEMO_HAS_MIG
+    demo_mig,
+#endif
+    demo_pasteboard,
+    demo_apple_events,
 };
 
 static const char *g_demo_names[] = {
     "pipe", "fifo", "af_unix", "sysv_shm", "posix_shm", "mach", "kqueue",
     "cf_message_port", "distributed_notification", "xpc",
+    "fileport",
+#ifdef IPC_DEMO_HAS_MIG
+    "mig",
+#endif
+    "pasteboard", "apple_events",
 };
 
 int main(int argc, char **argv)

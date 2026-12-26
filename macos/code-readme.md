@@ -33,7 +33,17 @@
 
 - `scripts/check-pure-c.sh` —— 纯 C17 扫描（无 mapfile 兼容、剥引号 tokenize）。
 - `scripts/probe-sdk-apis.sh` —— SDK 探针（markdown 表；结果见 `RESULTS.md`）。
-- `apps/ipc_demo.c` —— 统一演示（`--child` 分派；XPC 以 SKIP 提示）。
+- `scripts/run-all.sh` —— 本地一键 configure+build+ctest（`--release/--bench/--sanitize` 扩展）。
+- `apps/ipc_demo.c` —— 统一演示（`--child` 分派；XPC 以 SKIP 提示；S2 机制随 `IPC_DEMO_HAS_MIG` 条件编译）。
+
+## 6. S2 advance 批量（步骤 8）
+
+- `src/advance/mig/ipc_mig.defs` + `cmake/advance.cmake` + `tests/test_mig.c` —— M11：configure 期 `mig` 生成桩；**demux 函数名为 `<subsystem>_server`（不带 ServerPrefix）**，前缀仅作用于例程名 `ipc_mig_srv_*`；例程**首参必须 mach_port_t**；`array[] of int` 不产 typedef（内建 int 例程规避）；ASan 与合并 SEND+RCV stub 死锁 → sanitizer 构建守卫 skip（`IPC_LAB_SANITIZE_ENABLED`）。
+- `src/advance/fileport.c` + `tests/test_fileport.c` —— M12：fd↔port SPI；`makeport(-1)` 返回 **EINVAL**（非 EBADF）；`__has_include` 守卫 ENOSYS 存根。
+- `src/ipc/xpc_service.c`（KeepAlive plist/kickstart/print_pid）+ `tests/test_launchd.c` —— M13：`KeepAlive`+`ThrottleInterval`、`launchctl kickstart -k` 重启验证（pid 变化 + 重连 roundtrip）。
+- `src/advance/apple_events.c` + `tests/test_apple_events.c` —— M14：AESendMessage 自发（kAENoReply）；headless 行为非确定（守卫覆盖）。
+- `src/advance/pasteboard.c` + `tests/test_pasteboard.c` —— M15：`kPasteboardUnique` **SDK 26 不再导出**（本地 CFSTR 兜底）；私有唯一剪贴板。
+- `apps/ipc_bench.c` + `cmake/bench.cmake` —— M16：mach_msg/pipe/uds/shm 往返基准（`IPC_LAB_ENABLE_BENCH` 门控，`--quick` CI 冒烟）。
 
 ## 平台结论速查（全部 CI 实证）
 
@@ -46,3 +56,7 @@
 | MACHPORT 代收需 ext[0]/ext[1]+MACH_RCV_MSG | kqueue_ipc.c |
 | XPC handler 为 block；listener 收连接非消息 | xpc_service.c 注释 |
 | CFMessagePort context 需包装 | cf_message_port.c |
+| MIG demux 名为 `<subsystem>_server`；例程首参必须 mach_port_t | advance.cmake、ipc_mig.defs 注释 |
+| ASan × mig 合并 send+rcv stub 死锁（守卫 skip） | test_mig.c、CMakeLists |
+| fileport 非法 fd 返回 EINVAL | fileport.c |
+| `kPasteboardUnique` SDK 26 不再导出 | pasteboard.c |
