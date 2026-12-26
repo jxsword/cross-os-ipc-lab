@@ -29,8 +29,9 @@
 
 /*
  * 新式 mig（SDK 26 实证）以 const struct <prefix><subsystem>_subsystem 导出分发
- * （无旧式 boolean_t ..._server demux 函数）。经 <mach/mig.h> 经典布局
- * （start/end/maxsize/reserved/routine[]）按 msgh_id 索引得到 demux。
+ * （无旧式 boolean_t ..._server demux 函数）；routine[] 元素为
+ * struct routine_descriptor，其 stub_routine 为 void 返回（回复写 Out 后由
+ * server 循环发送）。本子系统全部例程均带 out 参数（回复必达），故恒返回 TRUE。
  */
 static boolean_t ipc_mig_demux(mach_msg_header_t *In, mach_msg_header_t *Out)
 {
@@ -38,12 +39,11 @@ static boolean_t ipc_mig_demux(mach_msg_header_t *In, mach_msg_header_t *Out)
 
     if (id >= ipc_mig_srv_ipc_lab_mig_subsystem.start &&
         id < ipc_mig_srv_ipc_lab_mig_subsystem.end) {
-        mig_routine_t fn =
-            ipc_mig_srv_ipc_lab_mig_subsystem.routine[id - ipc_mig_srv_ipc_lab_mig_subsystem.start];
+        const struct routine_descriptor *rd =
+            &ipc_mig_srv_ipc_lab_mig_subsystem.routine[id - ipc_mig_srv_ipc_lab_mig_subsystem.start];
 
-        if (fn != NULL) {
-            return fn(In, Out);
-        }
+        rd->stub_routine(In, Out);
+        return TRUE;
     }
     return FALSE;
 }
