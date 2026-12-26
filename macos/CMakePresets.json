@@ -11,7 +11,8 @@
       "displayName": "AppleClang arm64 (Debug)",
       "binaryDir": "${sourceDir}/build",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug"
+        "CMAKE_BUILD_TYPE": "Debug",
+        "IPC_LAB_ENABLE_BENCH": "ON"
       }
     },
     {
@@ -19,7 +20,8 @@
       "displayName": "AppleClang arm64 (Release)",
       "binaryDir": "${sourceDir}/build",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release"
+        "CMAKE_BUILD_TYPE": "Release",
+        "IPC_LAB_ENABLE_BENCH": "ON"
       }
     }
   ],

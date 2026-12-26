@@ -77,6 +77,44 @@ else
     probe "LOCAL_PEEREID" "不存在 ✓" "FreeBSD 专属（问题#2，CI 实证）"
 fi
 
+# 7. S2 M16：bootstrap_register 声明与运行时行为（预期 deprecated 且拒绝普通任务）
+BH="$SDK"/usr/include/servers/bootstrap.h
+if [[ -f "$BH" ]] && grep -q 'bootstrap_register' "$BH" 2>/dev/null; then
+    DEP="$(grep -B 1 'bootstrap_register' "$BH" | grep -o 'deprecated.*' | head -1)"
+    probe "bootstrap_register 声明" "存在(deprecated)" "${DEP:-servers/bootstrap.h}"
+else
+    probe "bootstrap_register 声明" "未找到" "servers/bootstrap.h"
+fi
+
+TMPD="$(mktemp -d)"
+if clang -x c -o "$TMPD/br_probe" - 2>"$TMPD/br_err.txt" <<'EOF'
+#include <mach/mach.h>
+#include <servers/bootstrap.h>
+#include <stdio.h>
+int main(void) {
+    mach_port_t bp = MACH_PORT_NULL;
+    kern_return_t kr;
+    (void)task_get_bootstrap_port(mach_task_self(), &bp);
+    kr = bootstrap_register(bp, "IPCLab.probe.bootstrap_register", mach_host_self());
+    printf("kr=0x%x\n", (unsigned)kr);
+    return 0;
+}
+EOF
+then
+    OUT="$("$TMPD/br_probe" 2>&1 | tail -1)"
+    probe "bootstrap_register 行为" "记录（信息性）" "${OUT:-无输出}"
+else
+    probe "bootstrap_register 行为" "编译失败" "$(tail -1 "$TMPD/br_err.txt" 2>/dev/null)"
+fi
+rm -rf "$TMPD"
+
+# 8. S2 M12：fileport SPI 头（fd↔port 显式转换）
+if [[ -f "$SDK"/usr/include/sys/fileport.h ]]; then
+    probe "sys/fileport.h" "存在 ✓" "fileport_makeport/makefd（M12 实证）"
+else
+    probe "sys/fileport.h" "缺失" "M12 走 ENOSYS 存根"
+fi
+
 echo ""
 echo "探针完成。"
 exit $STATUS
