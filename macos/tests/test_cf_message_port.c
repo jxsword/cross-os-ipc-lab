@@ -251,7 +251,6 @@ static int run_child_role(int argc, char **argv)
             CFStringCreateWithCString(kCFAllocatorDefault, argv[3], kCFStringEncodingUTF8);
         CFMessagePortRef remote;
         CFRunLoopRef rl;
-        int rc = 0;
 
         if (cfname == NULL) {
             return 2;

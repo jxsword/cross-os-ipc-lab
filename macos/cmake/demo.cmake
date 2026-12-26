@@ -4,13 +4,13 @@
 add_executable(ipc_demo
   apps/ipc_demo.c
 )
+# ipc_common/ipc_mach_port 经所列库 PUBLIC 传递获得——直接列出会致
+# ld 重复库告警（CI 实证；ld 已自行忽略，仅为日志清洁）
 target_link_libraries(ipc_demo PRIVATE
-  ipc_common
   ipc_pipe_fifo
   ipc_af_unix
   ipc_sysv_shm
   ipc_posix_shm
-  ipc_mach_port
   ipc_kqueue
   ipc_cf_message_port
   ipc_cf_notify
