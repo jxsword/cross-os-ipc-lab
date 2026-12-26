@@ -45,6 +45,7 @@ static void start_server(mach_port_t recv, pthread_t *th)
 {
     IPC_ASSERT(pthread_create(th, NULL, mig_server_thread, &recv) == 0);
     IPC_ASSERT(pthread_detach(*th) == 0);
+    ipc_out("[MIG] server thread started\n");
 }
 
 static void test_mig_roundtrip_sum(void)
@@ -57,9 +58,12 @@ static void test_mig_roundtrip_sum(void)
     kern_return_t kr;
 
     IPC_ASSERT(ipc_mach_port_create_pair(&recv, &send) == 0);
+    ipc_out("[MIG] pair created\n");
     start_server(recv, &th);
 
+    ipc_out("[MIG] calling ipc_mig_cli_ping (combined send+rcv stub)...\n");
     kr = ipc_mig_cli_ping(send, 2, 3, &sum);
+    ipc_out("[MIG] ping returned kr=0x%x sum=%d\n", (unsigned)kr, sum);
     IPC_ASSERT_MSG(kr == KERN_SUCCESS, "kr=0x%x (%s)", (unsigned)kr, ipc_format_last_errno());
     IPC_ASSERT_MSG(sum == 5, "sum=%d expect 5", sum);
 
@@ -81,9 +85,9 @@ static void test_mig_invalid_dest(void)
     kern_return_t kr;
 
     IPC_ASSERT(ipc_mach_port_create_pair(&recv, &send) == 0);
-    /* 双权利都销毁 → 名字失效，client stub 立即返回发送错误 */
+    /* recv/send 为同名双权利：mach_port_destroy(recv) 一次销毁该名下全部权利
+     * （S1 死名实证；再对 send destroy 会 KERN_INVALID_RIGHT，CI 实证） */
     IPC_ASSERT(mach_port_destroy(mach_task_self(), recv) == KERN_SUCCESS);
-    IPC_ASSERT(mach_port_destroy(mach_task_self(), send) == KERN_SUCCESS);
 
     kr = ipc_mig_cli_ping(send, 1, 1, &sum);
     IPC_ASSERT_MSG(kr != KERN_SUCCESS, "send to destroyed port must fail");

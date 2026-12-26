@@ -24,8 +24,10 @@
 #error "This project is pure C17; C++ is not allowed."
 #endif
 
-#define BENCH_MSG "B"
 #define BENCH_MSG_LEN 4
+/* 4 字节回显载荷；带 NUL 终止（mach 路径按 strlen 发送，pipe/uds 按定长 4 写）。
+ * CI 实证：2 字节 "B" 字面量按 4 写会越界读（ASan global-buffer-overflow）。 */
+static const char BENCH_MSG[5] = { 'B', 'C', 'D', 'E', '\0' };
 
 static void bench_report(const char *name, unsigned iters, uint64_t total_ms)
 {
