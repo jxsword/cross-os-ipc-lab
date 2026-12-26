@@ -46,7 +46,7 @@
 | `MACH_SEND_WOULD_BLOCK` | SDK 头未定义 | 同上 |
 | `xpc_connection_set_peer_code_signing_requirement` | `API_AVAILABLE(macos(12.0))` | 与 PLAN §2 预期一致 |
 | `xpc_connection_get_audit_token` | SDK public 头声明 | xpc/connection.h |
-| `bootstrap_register` | 可用（deprecated） | M01 跨进程 send-right 换位用例通过 |
+| `bootstrap_register` | 声明在（deprecated）；运行时**拒绝**（kr=112=BOOTSTRAP_NOT_PRIVILEGED，注册 task send right 实证；探针注册 host port 则 0x0） | M01 跨进程换位用例恒 skip |
 
 ## 平台行为实证（测试驱动）
 
@@ -60,7 +60,7 @@
 
 - CI workflow 在 §8 原文基础上为两 job 增 `-DIPC_LAB_ENABLE_BENCH=ON`：M16 bench 冒烟纳入每轮验证（Configure 日志曾实证选项默认 OFF 导致 bench 未纳入，故透传）。
 - PLAN §9 可选项「curl support.apple.com 官方版本页快照」未实施（非阻塞项；peer requirement 版本已由 SDK 头探针定稿为 12.0+）。
-- M01「可选探索：fork 前 TASK_BOOTSTRAP_PORT 换位」以 `bootstrap_register` 换位替代实现且真实通过（README 矩阵 M01 行）。
+- M01「可选探索：fork 前 TASK_BOOTSTRAP_PORT 换位」以 `bootstrap_register` 换位替代实现；当前 macOS 运行时拒绝（kr=112），用例恒 skip（守卫留档）。跨进程传 right 的可行路径已由 M02 的 launchd/XPC 模式实证。
 - PLAN §4 目录规划中 `run-all.sh` 已补齐（对齐 ubuntu 形状，增 `--sanitize`）。
 
 ## 遗留（待用户批复）

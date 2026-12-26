@@ -60,3 +60,9 @@
 | ASan × mig 合并 send+rcv stub 死锁（守卫 skip） | test_mig.c、CMakeLists |
 | fileport 非法 fd 返回 EINVAL | fileport.c |
 | `kPasteboardUnique` SDK 26 不再导出 | pasteboard.c |
+| `launchctl bootstrap` 域须单参数 `gui/<uid>` | xpc_service.c |
+| plist ProgramArguments 须传服务名 | xpc_service.c、test_xpc_service.c |
+| XPC reply 正道=`xpc_dictionary_create_reply(原始请求)` | test_xpc_service.c |
+| listener 收到的 peer 连接跨 handler 使用必须 retain | test_xpc_service.c |
+| launchd 按需拉起竞态以 roundtrip 探活重试吸收 | test_xpc_service.c |
+| `bootstrap_register` 注册 task right 被拒（kr=112）恒 skip | test_mach_port_cross.c、RESULTS.md |
