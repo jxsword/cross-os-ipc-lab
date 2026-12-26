@@ -58,7 +58,7 @@
 
 ## 记录性偏差（对 PLAN.md）
 
-- CI 触发策略（2026-12-26，PLAN §8 已同步）：`push`/`pull_request` 的 paths 过滤排除 `macos/**/*.md`——纯文档推送不触发（macos-26 排队耗时长，省分钟），混合提交（含代码）仍触发；docs/** 不在正向列表维持不触发；workflow 自身变更保留触发。
+- CI 触发策略（2026-12-26，PLAN §8 已同步）：`push`/`pull_request` 的 paths 过滤排除 `macos/**.md`——纯文档推送不触发（macos-26 排队耗时长，省分钟），混合提交（含代码）仍触发；docs/** 不在正向列表维持不触发；workflow 自身变更保留触发。勘误：初版排除模式误写 `!.macos/**`（不存在的目录，排除失效）且 `macos/**/*.md` 不匹配根级 md（GitHub `**` 为任意字符语义），均已修正并经「纯文档推送零触发」验证。
 
 - CI workflow 在 §8 原文基础上为两 job 增 `-DIPC_LAB_ENABLE_BENCH=ON`：M16 bench 冒烟纳入每轮验证（Configure 日志曾实证选项默认 OFF 导致 bench 未纳入，故透传）。
 - PLAN §9 可选项「curl support.apple.com 官方版本页快照」未实施（非阻塞项；peer requirement 版本已由 SDK 头探针定稿为 12.0+）。
