@@ -28,32 +28,16 @@
 #define IPC_MIG_BUF_SIZE 4096
 
 /*
- * 新式 mig（SDK 26 实证）以 const struct <prefix><subsystem>_subsystem 导出分发
- * （无旧式 boolean_t ..._server demux 函数）；routine[] 元素为
- * struct routine_descriptor，其 stub_routine 为 void 返回（回复写 Out 后由
- * server 循环发送）。本子系统全部例程均带 out 参数（回复必达），故恒返回 TRUE。
+ * 新式 mig（SDK 26 dump 实证）：分发 demux 函数名 = <subsystem>_server
+ * （`boolean_t ipc_lab_mig_server(mach_msg_header_t*, mach_msg_header_t*)`，
+ * 不带 ServerPrefix；前缀仅作用于例程名 ipc_mig_srv_*）。直接使用生成 demux。
  */
-static boolean_t ipc_mig_demux(mach_msg_header_t *In, mach_msg_header_t *Out)
-{
-    const mach_msg_id_t id = (mach_msg_id_t)In->msgh_id;
-
-    if (id >= ipc_mig_srv_ipc_lab_mig_subsystem.start &&
-        id < ipc_mig_srv_ipc_lab_mig_subsystem.end) {
-        const struct routine_descriptor *rd =
-            &ipc_mig_srv_ipc_lab_mig_subsystem.routine[id - ipc_mig_srv_ipc_lab_mig_subsystem.start];
-
-        rd->stub_routine(In, Out);
-        return TRUE;
-    }
-    return FALSE;
-}
-
 static void *mig_server_thread(void *arg)
 {
     mach_port_t recv = *(mach_port_t *)arg;
 
     /* 永不返回；进程退出时随线程终止。 */
-    (void)mach_msg_server(ipc_mig_demux, IPC_MIG_BUF_SIZE, recv, 0);
+    (void)mach_msg_server(ipc_lab_mig_server, IPC_MIG_BUF_SIZE, recv, 0);
     return NULL;
 }
 
