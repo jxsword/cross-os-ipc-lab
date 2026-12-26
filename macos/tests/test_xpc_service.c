@@ -504,14 +504,30 @@ static void test_xpc_endpoint_pass(void)
     });
     xpc_connection_resume(conn);
 
-    /* daemon 对每个新 peer 都下发 offer */
-    wait_flag(&g_ctx.got_offer, 10000);
-    if (atomic_load(&g_ctx.got_offer) == 0) {
-        dump_daemon_log(logpath);
+    /* 主动请求 endpoint（daemon 经 create_reply 回 offer） */
+    {
+        xpc_object_t req = xpc_dictionary_create(NULL, NULL, 0);
+        xpc_object_t offer = NULL;
+
+        xpc_dictionary_set_string(req, "kind", "get-endpoint");
+        rc = ipc_xpc_send_with_reply(conn, req, &offer, 10000);
+        xpc_release(req);
+        IPC_ASSERT_MSG(rc == 0 && offer != NULL, "get-endpoint rc=%d", rc);
+        if (rc == 0 && offer != NULL) {
+            xpc_object_t ep = xpc_dictionary_get_value(offer, "endpoint");
+
+            IPC_ASSERT(ep != NULL && xpc_get_type(ep) == XPC_TYPE_ENDPOINT);
+            if (ep != NULL) {
+                g_ctx.offer_ep = (xpc_object_t)xpc_retain(ep);
+                atomic_store(&g_ctx.got_offer, 1);
+            }
+        }
+        if (offer != NULL) {
+            xpc_release(offer);
+        }
     }
-    IPC_ASSERT_MSG(atomic_load(&g_ctx.got_offer) == 1, "endpoint offer not received");
-    IPC_ASSERT(g_ctx.offer_ep != NULL);
     if (g_ctx.offer_ep == NULL) {
+        dump_daemon_log(logpath);
         goto out;
     }
 
@@ -617,61 +633,67 @@ static void ipc_xpc_daemon_peer_event(xpc_connection_t peer, xpc_object_t event)
         return;
     }
     {
+        /* XPC reply 正道：必须经 xpc_dictionary_create_reply(原始请求) 构造并回发，
+         * 普通 dict 回发不构成 reply 且可致连接中断（CI 实证 "Connection interrupted"） */
         const char *kind = xpc_dictionary_get_string(event, "kind");
+        xpc_object_t reply = (event != NULL) ? xpc_dictionary_create_reply(event) : NULL;
 
+        if (reply == NULL) {
+            daemon_log("create-reply-FAILED");
+            return;
+        }
         if (kind != NULL && strcmp(kind, "xpc-hello") == 0) {
-            xpc_object_t reply = xpc_dictionary_create(NULL, NULL, 0);
-
             daemon_log("hello-received");
-            /* 先回 ack（XPC reply 按 FIFO 关联：先 reply 后 unsolicited，
-             * 否则先发的 offer 会被当成 client 首个请求的 reply——CI 实证） */
             xpc_dictionary_set_string(reply, "kind", "xpc-ack");
             xpc_connection_send_message(peer, reply);
             xpc_release(reply);
             daemon_log("ack-sent");
-            /* 再下发 endpoint offer（unsolicited，落 client 事件处理器） */
-            if (g_daemon_ep != NULL) {
-                xpc_object_t offer = xpc_dictionary_create(NULL, NULL, 0);
-
-                xpc_dictionary_set_string(offer, "kind", "endpoint-offer");
-                xpc_dictionary_set_value(offer, "endpoint", g_daemon_ep);
-                xpc_connection_send_message(peer, offer);
-                xpc_release(offer);
-                daemon_log("offer-sent");
-            }
             return;
         }
-    }
-    {
-        /* fd 传递：读验 marker 并回结果 */
-        xpc_object_t xfd = xpc_dictionary_get_value(event, "fd");
-
-        if (xfd != NULL && xpc_get_type(xfd) == XPC_TYPE_FD) {
-            const char *expect = xpc_dictionary_get_string(event, "marker");
-            int fd = xpc_fd_dup(xfd);
-            int ok = 0;
-
-            daemon_log("fd-received");
-            if (fd >= 0) {
-                char buf[64];
-                ssize_t n = pread(fd, buf, sizeof(buf) - 1, 0);
-
-                if (n > 0) {
-                    buf[n] = '\0';
-                    ok = (expect != NULL && strcmp(buf, expect) == 0);
-                }
-                close(fd);
+        if (kind != NULL && strcmp(kind, "get-endpoint") == 0) {
+            /* endpoint 经 reply 下发（官方 create_reply 模式） */
+            daemon_log("get-endpoint-received");
+            if (g_daemon_ep != NULL) {
+                xpc_dictionary_set_string(reply, "kind", "endpoint-offer");
+                xpc_dictionary_set_value(reply, "endpoint", g_daemon_ep);
+                xpc_connection_send_message(peer, reply);
+                daemon_log("offer-sent");
+            } else {
+                xpc_dictionary_set_string(reply, "kind", "endpoint-unavailable");
+                xpc_connection_send_message(peer, reply);
             }
-            {
-                xpc_object_t reply = xpc_dictionary_create(NULL, NULL, 0);
+            xpc_release(reply);
+            return;
+        }
+        {
+            /* fd 传递：读验 marker 并回结果 */
+            xpc_object_t xfd = xpc_dictionary_get_value(event, "fd");
 
+            if (xfd != NULL && xpc_get_type(xfd) == XPC_TYPE_FD) {
+                const char *expect = xpc_dictionary_get_string(event, "marker");
+                int fd = xpc_fd_dup(xfd);
+                int ok = 0;
+
+                daemon_log("fd-received");
+                if (fd >= 0) {
+                    char buf[64];
+                    ssize_t n = pread(fd, buf, sizeof(buf) - 1, 0);
+
+                    if (n > 0) {
+                        buf[n] = '\0';
+                        ok = (expect != NULL && strcmp(buf, expect) == 0);
+                    }
+                    close(fd);
+                }
                 xpc_dictionary_set_string(reply, "kind", "xfd-result");
                 xpc_dictionary_set_bool(reply, "ok", ok);
                 xpc_connection_send_message(peer, reply);
                 xpc_release(reply);
                 daemon_log(ok ? "fd-verified-ok" : "fd-verified-MISMATCH");
+                return;
             }
         }
+        xpc_release(reply);
     }
 }
 
@@ -738,12 +760,14 @@ static int run_daemon_role(const char *service, const char *logpath, int use_req
                     const char *k = xpc_dictionary_get_string(ev, "kind");
 
                     if (k != NULL && strcmp(k, "endpoint-hello") == 0) {
-                        xpc_object_t reply = xpc_dictionary_create(NULL, NULL, 0);
+                        xpc_object_t reply = xpc_dictionary_create_reply(ev);
 
                         daemon_log("endpoint-hello-received");
-                        xpc_dictionary_set_string(reply, "kind", "endpoint-ack");
-                        xpc_connection_send_message(g_ep_peer, reply);
-                        xpc_release(reply);
+                        if (reply != NULL) {
+                            xpc_dictionary_set_string(reply, "kind", "endpoint-ack");
+                            xpc_connection_send_message(g_ep_peer, reply);
+                            xpc_release(reply);
+                        }
                     }
                 }
             });

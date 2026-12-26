@@ -60,18 +60,19 @@ static void m13_dump_daemon_log(void)
     fclose(f);
 }
 
-static void ipc_m13_peer_event(xpc_object_t event)
+static void ipc_m13_peer_event(xpc_connection_t peer, xpc_object_t event)
 {
     if (event == NULL || xpc_get_type(event) != XPC_TYPE_DICTIONARY) {
         return;
     }
     m13_daemon_log("ping-received");
     {
-        xpc_object_t reply = xpc_dictionary_create(NULL, NULL, 0);
+        /* XPC reply 正道：create_reply(原始请求) 构造（CI 实证普通 dict 回发不构成 reply） */
+        xpc_object_t reply = xpc_dictionary_create_reply(event);
 
         if (reply != NULL) {
             xpc_dictionary_set_string(reply, "kind", "m13-ack");
-            xpc_connection_send_message(g_m13_peer, reply);
+            xpc_connection_send_message(peer, reply);
             xpc_release(reply);
             m13_daemon_log("ack-sent");
         }
@@ -86,7 +87,7 @@ static void ipc_m13_listener_event(xpc_object_t event)
     m13_daemon_log("peer-accepted");
     g_m13_peer = (xpc_connection_t)xpc_retain(event);
     xpc_connection_set_event_handler(g_m13_peer, ^(xpc_object_t ev) {
-        ipc_m13_peer_event(ev);
+        ipc_m13_peer_event(g_m13_peer, ev);
     });
     xpc_connection_resume(g_m13_peer);
 }
