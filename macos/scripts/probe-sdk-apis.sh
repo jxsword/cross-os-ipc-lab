@@ -91,18 +91,23 @@ if clang -x c -o "$TMPD/br_probe" - 2>"$TMPD/br_err.txt" <<'EOF'
 #include <mach/mach.h>
 #include <servers/bootstrap.h>
 #include <stdio.h>
+/* 口径与 test_mach_port_cross 一致：注册 task 的 send right
+ * （现代 macOS 预期 kr=112=BOOTSTRAP_NOT_PRIVILEGED） */
 int main(void) {
     mach_port_t bp = MACH_PORT_NULL;
+    mach_port_t sp = MACH_PORT_NULL;
     kern_return_t kr;
     (void)task_get_bootstrap_port(mach_task_self(), &bp);
-    kr = bootstrap_register(bp, "IPCLab.probe.bootstrap_register", mach_host_self());
+    (void)mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &sp);
+    (void)mach_port_insert_right(mach_task_self(), sp, sp, MACH_MSG_TYPE_MAKE_SEND);
+    kr = bootstrap_register(bp, "IPCLab.probe.bootstrap_register", sp);
     printf("kr=0x%x\n", (unsigned)kr);
     return 0;
 }
 EOF
 then
     OUT="$("$TMPD/br_probe" 2>&1 | tail -1)"
-    probe "bootstrap_register 行为" "记录（信息性）" "${OUT:-无输出}"
+    probe "bootstrap_register 行为" "记录（信息性，预期 kr=112）" "${OUT:-无输出}"
 else
     probe "bootstrap_register 行为" "编译失败" "$(tail -1 "$TMPD/br_err.txt" 2>/dev/null)"
 fi

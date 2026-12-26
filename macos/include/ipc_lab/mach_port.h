@@ -45,8 +45,10 @@ int ipc_mach_port_create_pair(mach_port_t *recv, mach_port_t *send);
 int ipc_mach_port_set_qlimit(mach_port_t recv, mach_port_msgcount_t qlimit);
 
 /*
- * 内联消息（NUL 结尾 payload，固定尺寸消息体）。
- * timeout_ms == 0 表示 MACH_MSG_TIMEOUT_NONE（满队列立即 MACH_SEND_Q_FULL）。
+ * 内联消息（NUL 结尾 payload，线上尺寸=头+实际 payload 且 8 字节对齐）。
+ * timeout_ms == 0 表示 MACH_MSG_TIMEOUT_NONE：满队列时**无限阻塞**
+ * （SDK 26 无 MACH_SEND_Q_FULL 立即报错路径，CI 实证）；
+ * timeout_ms > 0 时满队列返回 MACH_SEND_TIMED_OUT。
  */
 int ipc_mach_send_simple(mach_port_t send, const char *payload, unsigned timeout_ms);
 int ipc_mach_recv_simple(mach_port_t recv, char *buf, size_t cap, unsigned timeout_ms);

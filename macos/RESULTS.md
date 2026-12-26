@@ -17,7 +17,7 @@
 | S2-8c | M14 Apple Events + M15 Pasteboard | ✅ M15 绿；M14 一轮通过一轮 skip（守卫覆盖，headless 行为非确定） |
 | S2-8d | M16 基准 + 探针扩展 | ✅ bench 冒烟双 job 绿 + 探针扩展 |
 
-最终（run 51903725323）：ctest 21 项，Release **21/21 全通过**，ASan+UBSan 全绿（test_mig 按守卫 skip=77）；`check_pure_c` 通过，`ipc_demo` 串跑全部已实现机制。
+最终代码验证（run 51957847030，其后纯文档轮 51949438973 亦绿）：ctest 21 项，Release **21/21 全通过**，ASan+UBSan 全绿（test_mig 按守卫 skip=77）；`check_pure_c` 通过，`ipc_demo` 串跑全部已实现机制。
 
 ## S2 实证（CI 驱动）
 
@@ -32,7 +32,7 @@
 - **launchd 探因（重要更正与修复链）**：此前「XPC launchd/M13 真实通过」表述有误——套件绿掩盖守卫 skip（`--output-on-failure` 不显示通过用例输出）。加 `--verbose` + stderr 捕获后探得三个叠加根因并全部修复：① `launchctl bootstrap` 域参数须单参数 `gui/<uid>`（拆开报 Unrecognized target specifier）；② plist ProgramArguments 须传服务名（缺则 helper argv[3]==NULL 退出 99）；③ XPC reply 须经 `xpc_dictionary_create_reply(原始请求)` 构造并回发（普通 dict 回发不构成 reply 且伴随 Connection interrupted）；④ listener 收到的 peer 连接事件对象跨 handler 使用必须 retain；⑤ launchd 按需拉起有竞态窗口，client 以 roundtrip 探活重试吸收。peer requirement：requirement 拒绝连接时按 PLAN §12 降级 skip（API 可调用已验证）。
 - **Apple Events（M14）**：`AESendMessage` 自发（kCurrentProcess, kAENoReply）在 headless runner **真实成功**（无 TCC 阻断）。
 - **Pasteboard（M15）**：`PasteboardCreate(kPasteboardUnique)` 私有剪贴板写读真实可用；**SDK 26 头文件不再导出 `kPasteboardUnique` 常量** → 按 Apple 历史文档值本地 `CFSTR("Apple CFPasteboard unique")` 兜底。
-- **M16 探针扩展**：`bootstrap_register` 声明仍在（servers/bootstrap.h，deprecated）；`sys/fileport.h` 存在。
+- **M16 探针扩展**：`bootstrap_register` 声明仍在（servers/bootstrap.h，deprecated；行为探针口径已对齐测试——注册 task send right，预期/实测 kr=112）；`sys/fileport.h` 存在。
 
 ## SDK 探针留档（probe_sdk_apis / test_probes CI 实证）
 

@@ -18,7 +18,6 @@
 #include "ipc_mig_server.h"
 
 #include <mach/mach.h>
-#include <mach/mig.h>
 #include <pthread.h>
 
 #ifdef __cplusplus
@@ -82,8 +81,12 @@ static void test_mig_invalid_dest(void)
 
     IPC_ASSERT(ipc_mach_port_create_pair(&recv, &send) == 0);
     /* recv/send 为同名双权利：mach_port_destroy(recv) 一次销毁该名下全部权利
-     * （S1 死名实证；再对 send destroy 会 KERN_INVALID_RIGHT，CI 实证） */
+     * （S1 死名实证；再对 send destroy 会 KERN_INVALID_RIGHT，CI 实证）。
+     * mach_port_destroy 已标 deprecated，此处为**有意使用**（deallocate 无此语义）。 */
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
     IPC_ASSERT(mach_port_destroy(mach_task_self(), recv) == KERN_SUCCESS);
+#pragma clang diagnostic pop
 
     kr = ipc_mig_cli_ping(send, 1, 1, &sum);
     IPC_ASSERT_MSG(kr != KERN_SUCCESS, "send to destroyed port must fail");

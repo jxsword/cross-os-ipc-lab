@@ -109,7 +109,6 @@ int ipc_test_run_cases(const ipc_test_case *cases, size_t count)
 
     for (i = 0; i < count; i++) {
         int fail_before = g_test.failures;
-        int check_before = g_test.checks;
         int skip_before = g_test.skips;
 
         if (cases[i].name != NULL) {

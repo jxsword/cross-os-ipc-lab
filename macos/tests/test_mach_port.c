@@ -177,21 +177,28 @@ static void test_dead_name_notification(void)
 
     IPC_ASSERT(ipc_mach_port_create_pair(&recv, &send) == 0);
     IPC_ASSERT(ipc_mach_dead_name_arm(send, &notify) == 0);
-    /* mach_port_destroy 一次释放该 name 的全部权利（receive+send）→ port 死亡 → 通知送达 */
+    /* mach_port_destroy 已标 deprecated，此处为**有意使用**：一次释放该 name 的
+     * 全部权利（receive+send）→ port 死亡 → 通知送达（deallocate 无此语义） */
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
     {
         kern_return_t kr = mach_port_destroy(mach_task_self(), recv);
 
         IPC_ASSERT_MSG(kr == KERN_SUCCESS, "destroy failed: kr=%d", (int)kr);
+#pragma clang diagnostic pop
     }
     IPC_ASSERT_MSG(ipc_mach_dead_name_wait(notify, &dead, 5000) == 0,
                    "dead_name_wait failed: %s", ipc_format_last_errno());
     IPC_ASSERT_MSG(dead == (mach_port_name_t)send, "dead name=%u expect %u",
                    (unsigned)dead, (unsigned)send);
     /* notify 端口收到通知后状态特殊（send-once 已被消费），用 destroy 清理并断言 */
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
     {
         kern_return_t kr = mach_port_destroy(mach_task_self(), notify);
 
         IPC_ASSERT_MSG(kr == KERN_SUCCESS, "notify destroy kr=%d", (int)kr);
+#pragma clang diagnostic pop
     }
 }
 

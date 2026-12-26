@@ -30,7 +30,9 @@ if(IPC_LAB_MIG_EXECUTABLE)
     src/advance/mig/ipc_mig_server_impl.c
   )
   target_include_directories(ipc_mig PUBLIC "${IPC_MIG_DIR}")
-  target_link_libraries(ipc_mig PUBLIC ipc_common)
+  # PUBLIC 链 ipc_mach_port：测试/demo 经单主库即获得 mach 辅助符号，
+  # 避免测试 LIBS 双库导致的 ld 重复库告警（CI 实证）
+  target_link_libraries(ipc_mig PUBLIC ipc_common ipc_mach_port)
   ipc_lab_apply_c_flags(ipc_mig)
 
   ipc_lab_add_test(test_mig
@@ -38,7 +40,7 @@ if(IPC_LAB_MIG_EXECUTABLE)
     LABELS "ipc;advance;mig"
     SERIAL
     SOURCES tests/test_mig.c
-    LIBS ipc_mig ipc_mach_port
+    LIBS ipc_mig
   )
 else()
   message(STATUS "mig not found — M11 targets skipped")
@@ -46,7 +48,8 @@ endif()
 
 # --- M12: fileport fd↔port（<sys/fileport.h> SPI，缺失时 ENOSYS 存根 → 测试 skip） ---
 add_library(ipc_fileport STATIC src/advance/fileport.c)
-target_link_libraries(ipc_fileport PUBLIC ipc_common)
+# 同 ipc_mig：PUBLIC 链 mach 辅助库，测试侧单主库链接（消重复库告警）
+target_link_libraries(ipc_fileport PUBLIC ipc_common ipc_mach_port)
 ipc_lab_apply_c_flags(ipc_fileport)
 
 ipc_lab_add_test(test_fileport
@@ -54,5 +57,5 @@ ipc_lab_add_test(test_fileport
   LABELS "ipc;advance;fileport"
   SERIAL
   SOURCES tests/test_fileport.c
-  LIBS ipc_fileport ipc_mach_port
+  LIBS ipc_fileport
 )

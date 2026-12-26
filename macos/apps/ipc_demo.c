@@ -293,9 +293,6 @@ static void demo_distnotify(void)
     char self[IPC_LAB_PATH_MAX];
     CFStringRef cfname;
     CFNotificationCenterRef center;
-    CFStringRef key;
-    CFStringRef val;
-    CFMutableDictionaryRef info;
     char *argv[5];
     ipc_child_process child;
     int code = -1;

@@ -30,9 +30,7 @@
 #include <xpc/xpc.h>
 
 typedef struct {
-    _Atomic int got_offer;   /* daemon 下发的 endpoint offer */
-    _Atomic int got_invalidated;
-    xpc_object_t offer_ep;   /* offer 携带的 endpoint（retained） */
+    xpc_object_t offer_ep;   /* get-endpoint reply 携带的 endpoint（retained） */
 } ipc_xpc_ctx;
 
 static ipc_xpc_ctx g_ctx;
@@ -44,18 +42,6 @@ static void reset_ctx(void)
     if (g_ctx.offer_ep != NULL) {
         xpc_release(g_ctx.offer_ep);
         g_ctx.offer_ep = NULL;
-    }
-    memset(&g_ctx, 0, sizeof(g_ctx));
-}
-
-static void wait_flag(const _Atomic int *flag, unsigned timeout_ms)
-{
-    uint64_t deadline = ipc_now_ms() + timeout_ms;
-
-    while (atomic_load(flag) == 0 && ipc_now_ms() < deadline) {
-        struct timespec ts = {0, 50 * 1000 * 1000};
-
-        nanosleep(&ts, NULL);
     }
 }
 
@@ -178,31 +164,15 @@ static int ipc_codesign_identifier_self(char *out, size_t cap)
     }
 }
 
-/* client 连接事件处理器：endpoint offer（daemon 主动下发）+ 失效错误字典 */
+/* client 连接事件处理器：失效/错误以 XPCError 字典送达（本套件不做断言，
+ * 仅避免未处理事件；offer 经 send_with_reply 的 reply 通道获取） */
 static void ipc_xpc_client_event_fn(xpc_object_t event)
 {
-    if (event == NULL) {
-        return;
-    }
-    if (xpc_get_type(event) == XPC_TYPE_DICTIONARY) {
+    if (event != NULL && xpc_get_type(event) == XPC_TYPE_DICTIONARY) {
         const char *err = xpc_dictionary_get_string(event, "XPCError");
 
-        if (err != NULL && strcmp(err, "ConnectionInvalidated") == 0) {
-            atomic_store(&g_ctx.got_invalidated, 1);
-            return;
-        }
-        {
-            const char *kind = xpc_dictionary_get_string(event, "kind");
-            xpc_object_t ep = xpc_dictionary_get_value(event, "endpoint");
-
-            if (kind != NULL && strcmp(kind, "endpoint-offer") == 0 &&
-                ep != NULL && xpc_get_type(ep) == XPC_TYPE_ENDPOINT) {
-                if (g_ctx.offer_ep != NULL) {
-                    xpc_release(g_ctx.offer_ep);
-                }
-                g_ctx.offer_ep = (xpc_object_t)xpc_retain(ep);
-                atomic_store(&g_ctx.got_offer, 1);
-            }
+        if (err != NULL) {
+            ipc_out("[XPC] client event error: %s\n", err);
         }
     }
 }
@@ -519,7 +489,6 @@ static void test_xpc_endpoint_pass(void)
             IPC_ASSERT(ep != NULL && xpc_get_type(ep) == XPC_TYPE_ENDPOINT);
             if (ep != NULL) {
                 g_ctx.offer_ep = (xpc_object_t)xpc_retain(ep);
-                atomic_store(&g_ctx.got_offer, 1);
             }
         }
         if (offer != NULL) {
@@ -721,7 +690,9 @@ static int run_daemon_role(const char *service, const char *logpath, int use_req
             char req[320];
 
             snprintf(req, sizeof(req), "identifier \"%s\"", ident);
-            xpc_connection_set_peer_code_signing_requirement(listener, req);
+            /* API 标注 warn_unused_result：本用例语义为"尽力设置"——
+             * 不匹配的拒绝在连接期以 Connection interrupted 呈现，由 §12 降级路径处理 */
+            (void)xpc_connection_set_peer_code_signing_requirement(listener, req);
             daemon_log("requirement-set");
         } else {
             daemon_log("no-codesign-identity");

@@ -32,7 +32,12 @@ static void test_cross_process_send_right_via_bootstrap(void)
     unique = (int)ipc_now_ms();
     snprintf(service, sizeof(service), "IPCLab.M01Cross.%d.%d", (int)getpid(), unique);
     IPC_ASSERT(ipc_mach_port_create_pair(&recv, &send) == 0);
+    /* bootstrap_register 已标 deprecated 且现代 macOS 拒绝 task right 注册
+     * （kr=112=BOOTSTRAP_NOT_PRIVILEGED，CI 实证）——本用例即验证该拒绝并 skip */
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
     kr = bootstrap_register(mach_task_self(), (char *)service, send);
+#pragma clang diagnostic pop
     if (kr != KERN_SUCCESS) {
         IPC_SKIP_FMT("bootstrap_register failed: kr=%d（deprecated SPI，headless 可能受限）",
                      (int)kr);
@@ -75,7 +80,10 @@ static void test_cross_process_send_right_via_bootstrap(void)
     IPC_ASSERT_MSG(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0,
                   "child status=%d", status);
     (void)mach_port_deallocate(mach_task_self(), recv);
-    bootstrap_register(mach_task_self(), (char *)service, MACH_PORT_NULL);
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    (void)bootstrap_register(mach_task_self(), (char *)service, MACH_PORT_NULL);
+#pragma clang diagnostic pop
 }
 
 static const ipc_test_case g_cases[] = {

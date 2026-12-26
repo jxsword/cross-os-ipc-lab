@@ -217,8 +217,6 @@ static int run_child_role(int argc, char **argv)
         CFMessagePortRef remote;
         CFDataRef req;
         char payload[64];
-        char replybuf[128] = {0};
-        CFDataRef reply = NULL;
         SInt32 rc;
         int ok = 1;
 
