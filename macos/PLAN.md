@@ -132,13 +132,13 @@ on:
     branches: [macos]
     paths:
       - "macos/**"
-      - "!.macos/**/*.md"   # 文档不触发；混合提交（含代码）仍触发
+      - "!macos/**.md"
       - ".github/workflows/macos-ipc.yml"
   pull_request:
     branches: [macos]
     paths:                   # 与 push 同一过滤
       - "macos/**"
-      - "!.macos/**/*.md"
+      - "!macos/**.md"
       - ".github/workflows/macos-ipc.yml"
   workflow_dispatch:
 
