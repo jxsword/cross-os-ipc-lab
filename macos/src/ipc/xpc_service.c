@@ -156,46 +156,42 @@ int ipc_xpc_write_launchd_plist_keepalive(const char *plist_path, const char *se
 int ipc_xpc_launchctl_bootstrap_gui(const char *plist_path, char *errbuf, size_t cap)
 {
     char uid_str[32];
-    const char *args[6];
+    char target[64];
+    const char *args[5];
 
     if (plist_path == NULL) {
         errno = EINVAL;
         return -1;
     }
     snprintf(uid_str, sizeof(uid_str), "%d", (int)geteuid());
+    /* launchctl 现代语法：域与 uid 为单参数 "gui/<uid>"（拆开报 Unrecognized
+     * target specifier——CI 实证，launchd 用例历史全程未真实执行的根因） */
+    snprintf(target, sizeof(target), "gui/%s", uid_str);
     args[0] = "launchctl";
     args[1] = "bootstrap";
-    args[2] = "gui";
-    args[3] = uid_str;
-    args[4] = (char *)plist_path;
-    args[5] = NULL;
+    args[2] = target;
+    args[3] = (char *)plist_path;
+    args[4] = NULL;
     return ipc_xpc_launchctl_capture(args, errbuf, cap);
 }
 
 void ipc_xpc_launchctl_bootout_gui(const char *service_name)
 {
-    pid_t pid = fork();
-    int status = 0;
+    char uid_str[32];
+    char target[64];
+    const char *args[5];
 
-    if (pid < 0) {
+    if (service_name == NULL) {
         return;
     }
-    if (pid == 0) {
-        char uid_str[32];
-        char *argv[8];
-        int i = 0;
-
-        snprintf(uid_str, sizeof(uid_str), "%d", (int)geteuid());
-        argv[i++] = "launchctl";
-        argv[i++] = "bootout";
-        argv[i++] = "gui";
-        argv[i++] = uid_str;
-        argv[i++] = (char *)service_name;
-        argv[i] = NULL;
-        execvp("launchctl", argv);
-        _exit(127);
-    }
-    (void)waitpid(pid, &status, 0);
+    snprintf(uid_str, sizeof(uid_str), "%d", (int)geteuid());
+    snprintf(target, sizeof(target), "gui/%s", uid_str);
+    args[0] = "launchctl";
+    args[1] = "bootout";
+    args[2] = target;
+    args[3] = (char *)service_name;
+    args[4] = NULL;
+    (void)ipc_xpc_launchctl_capture(args, NULL, 0);
 }
 
 /* fork+exec launchctl，收集 stdout+stderr 到 buf（供 print/诊断解析）。 */
