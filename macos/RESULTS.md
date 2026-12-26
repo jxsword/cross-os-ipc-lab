@@ -10,10 +10,10 @@
 | 1 | 骨架（CI/CMake/框架/harness/spike） | ✅ 8/8 → 15/15 用例全绿 |
 | 2 | BSD 批量（M05–M08） | ✅ 5/5 → 12/12 全绿 |
 | 3 | Mach/kqueue（M01/M09/M10b） | ✅ 8/8 全绿 |
-| 4 | CF/XPC（M03/M04/M02/M01 跨进程） | ✅ 12/12 全绿（launchd 依赖用例按守卫 skip——镜像 gui 域 bootstrap 失败，历史全程未真实执行，探因见「launchd 探因」） |
+| 4 | CF/XPC（M03/M04/M02/M01 跨进程） | ✅ 12/12 全绿（后续补全：bootstrap 语法修正后 launchd 用例真实通过，见「launchd 探因」） |
 | 5 | 合规与探针（check_pure_c/probe/test_common） | ✅ 15/15 全绿 |
 | S2-8a | M11 MIG + M12 fileport | ✅ M11 Release job 真实通过（sanitizer 守卫 skip=77，见实证）；M12 绿 |
-| S2-8b | M13 launchd KeepAlive/kickstart -k | ✅ 套件绿（机制编译验证；launchd 用例守卫 skip，见「launchd 探因」） |
+| S2-8b | M13 launchd KeepAlive/kickstart -k | ✅ **真实通过**（KeepAlive 拉起、kickstart -k 重启 pid 变化、print pid 解析，最终 run 双 job 绿） |
 | S2-8c | M14 Apple Events + M15 Pasteboard | ✅ M15 绿；M14 一轮通过一轮 skip（守卫覆盖，headless 行为非确定） |
 | S2-8d | M16 基准 + 探针扩展 | ✅ bench 冒烟双 job 绿 + 探针扩展 |
 
@@ -28,8 +28,8 @@
   - `type T = array[] of int` 生成代码引用 `T` 但不产出 C typedef，需自行提供头（本项目改用内建 int 例程规避，数组版留档）；
   - **ASan 交互**：mig client stub 的合并 SEND+RCV `mach_msg` 在 ASan 拦截下死锁（挂点实证 run 51902661594）→ sanitizer job 按 `IPC_LAB_SANITIZE_ENABLED` 守卫 skip（exit 77）；RPC 往返/多例程/失效目标语义在 Release job 全量验证。
 - **fileport（SPI）**：`fileport_makeport/makefd` 实测可用（fd→port→fd 往返、跨线程经 mach_msg 传 right 后还原 fd 写读一致）；`fileport_makeport(-1)` 返回 **EINVAL**（非 POSIX EBADF 惯例）。
-- **launchd 生命周期（M13）**：机制代码（KeepAlive/ThrottleInterval plist、`launchctl kickstart -k`、`launchctl print` pid 解析）就绪；**CI 全程守卫 skip**——历史全部 run 的 `launchctl bootstrap gui/$(id -u)` 均失败（run 日志零 `xpc-hello` 痕迹实证），原因探查与回退链（sudo 系统域，PLAN §12）待办。
-- **launchd 探因（重要更正）**：此前表述「XPC launchd/M13 真实通过」有误——套件绿掩盖了守卫 skip（`--output-on-failure` 不显示通过用例输出）。已改 `--verbose` + bootstrap 捕获 stderr，skip 原因将落 CI 日志。
+- **launchd 生命周期（M13）**：`KeepAlive`+`ThrottleInterval` plist 真实拉起常驻服务；`launchctl kickstart -k` 杀旧起新（pid 变化 + 重连 roundtrip）；`launchctl print` pid 解析——**最终 run 真实通过**。
+- **launchd 探因（重要更正与修复链）**：此前「XPC launchd/M13 真实通过」表述有误——套件绿掩盖守卫 skip（`--output-on-failure` 不显示通过用例输出）。加 `--verbose` + stderr 捕获后探得三个叠加根因并全部修复：① `launchctl bootstrap` 域参数须单参数 `gui/<uid>`（拆开报 Unrecognized target specifier）；② plist ProgramArguments 须传服务名（缺则 helper argv[3]==NULL 退出 99）；③ XPC reply 须经 `xpc_dictionary_create_reply(原始请求)` 构造并回发（普通 dict 回发不构成 reply 且伴随 Connection interrupted）；④ listener 收到的 peer 连接事件对象跨 handler 使用必须 retain；⑤ launchd 按需拉起有竞态窗口，client 以 roundtrip 探活重试吸收。peer requirement：requirement 拒绝连接时按 PLAN §12 降级 skip（API 可调用已验证）。
 - **Apple Events（M14）**：`AESendMessage` 自发（kCurrentProcess, kAENoReply）在 headless runner **真实成功**（无 TCC 阻断）。
 - **Pasteboard（M15）**：`PasteboardCreate(kPasteboardUnique)` 私有剪贴板写读真实可用；**SDK 26 头文件不再导出 `kPasteboardUnique` 常量** → 按 Apple 历史文档值本地 `CFSTR("Apple CFPasteboard unique")` 兜底。
 - **M16 探针扩展**：`bootstrap_register` 声明仍在（servers/bootstrap.h，deprecated）；`sys/fileport.h` 存在。

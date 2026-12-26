@@ -25,7 +25,7 @@ sanitizer：`-DIPC_LAB_SANITIZE=address,undefined`。
 | 机制 | 实现 | ctest 用例 | 备注 |
 |---|---|---|---|
 | Mach port / mach_msg | ✅ M01 | `test_mach_port`、`test_mach_port_cross` | 内联/OOL 数据/OOL port/qlimit/超时/死名通知；跨进程 send-right 经 bootstrap 换位（skip 守卫） |
-| XPC C API + launchd | ✅ M02 | `test_xpc_service` | plist 运行时生成 + `launchctl bootstrap gui/$(id -u)`；回退 skip |
+| XPC C API + launchd | ✅ M02 | `test_xpc_service` | plist 运行时生成 + `launchctl bootstrap gui/<uid>`（单参数域）；roundtrip/reconnect/fd/endpoint/peer-requirement 五用例 |
 | CFMessagePort / CFMachPort | ✅ M03 | `test_cf_message_port` | 具名注册无需 plist；dispatch queue / reply / invalidation |
 | 分布式通知 | ✅ M04 | `test_cf_notify` | distnoted；post/observe/注销负向 |
 | pipe / FIFO | ✅ M05 | `test_pipe_fifo` | O_NONBLOCK / EPIPE / SIGPIPE（141 退出码实证） |
