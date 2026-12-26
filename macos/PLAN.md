@@ -130,9 +130,16 @@ name: macos-ipc
 on:
   push:
     branches: [macos]
-    paths: ["macos/**", ".github/workflows/macos-ipc.yml"]   # docs/** 提交不触发，省分钟
+    paths:
+      - "macos/**"
+      - "!.macos/**/*.md"   # 文档不触发；混合提交（含代码）仍触发
+      - ".github/workflows/macos-ipc.yml"
   pull_request:
     branches: [macos]
+    paths:                   # 与 push 同一过滤
+      - "macos/**"
+      - "!.macos/**/*.md"
+      - ".github/workflows/macos-ipc.yml"
   workflow_dispatch:
 
 permissions:
@@ -153,22 +160,22 @@ jobs:
           sw_vers; xcodebuild -version; clang --version
           cmake --version || brew install cmake
       - name: Configure
-        run: cmake -S macos -B macos/build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S macos -B macos/build -DCMAKE_BUILD_TYPE=Release -DIPC_LAB_ENABLE_BENCH=ON
       - name: Build
         run: cmake --build macos/build --parallel
       - name: Test
-        run: ctest --test-dir macos/build --output-on-failure
+        run: ctest --test-dir macos/build --output-on-failure --verbose
   sanitizer:
     runs-on: macos-26
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Configure (ASan+UBSan)
-        run: cmake -S macos -B macos/build -DCMAKE_BUILD_TYPE=Debug -DIPC_LAB_SANITIZE=address,undefined
+        run: cmake -S macos -B macos/build -DCMAKE_BUILD_TYPE=Debug -DIPC_LAB_SANITIZE=address,undefined -DIPC_LAB_ENABLE_BENCH=ON
       - name: Build
         run: cmake --build macos/build --parallel
       - name: Test
-        run: ctest --test-dir macos/build --output-on-failure
+        run: ctest --test-dir macos/build --output-on-failure --verbose
 ```
 
 注：两 job 各自使用全新 VM，共用相对路径 `macos/build` 无冲突；sanitizer job 中 launchd 拉起的 helper 未经插桩属预期，不判失败。若仓库为私有，macOS 分钟按 10× 计费——已用 paths 过滤 + concurrency 缓解。
