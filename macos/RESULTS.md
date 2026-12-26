@@ -1,7 +1,7 @@
 # RESULTS — macOS 分支验证结果
 
 环境：GitHub Actions `macos-26`（arm64，macOS 26.x Tahoe），Apple clang 21.x，CMake（CI 预装）。
-判据：每个 S1 步骤 push → Release + ASan/UBSan 双 job 全绿（ctest）。
+判据：每个步骤 push → Release + ASan/UBSan 双 job 全绿（ctest）。
 
 ## 步骤验收
 
@@ -12,8 +12,25 @@
 | 3 | Mach/kqueue（M01/M09/M10b） | ✅ 8/8 全绿 |
 | 4 | CF/XPC（M03/M04/M02/M01 跨进程） | ✅ 12/12 全绿（XPC launchd 真实通过，未 skip） |
 | 5 | 合规与探针（check_pure_c/probe/test_common） | ✅ 15/15 全绿 |
+| S2-8a | M11 MIG + M12 fileport | ✅（见「S2 实证」；M12 首轮即绿） |
+| S2-8b | M13 launchd KeepAlive/kickstart -k | ✅ 真实通过（未 skip，run 51872127678） |
+| S2-8c | M14 Apple Events + M15 Pasteboard | ✅ 真实通过（未 skip，run 51872127678） |
+| S2-8d | M16 基准 + 探针扩展 | ✅（bench 冒烟 + 探针扩展，最终 run 全绿） |
 
-最终：ctest 15/15（Release 与 ASan+UBSan 双 job），`check_pure_c` 通过，`ipc_demo` 串跑全部已实现机制。
+最终：ctest 19/19 + bench 冒烟（Release 与 ASan+UBSan 双 job），`check_pure_c` 通过，`ipc_demo` 串跑全部已实现机制。
+
+## S2 实证（CI 驱动）
+
+- **MIG（SDK 26 新式产物）**：
+  - demux 函数仍生成，名为 `<subsystem>_server`（`boolean_t ipc_lab_mig_server(mach_msg_header_t*, mach_msg_header_t*)`），**不带 ServerPrefix**（前缀仅作用于例程名 `ipc_mig_srv_*`）；
+  - subsystem 结构（`const struct <prefix><subsystem>_subsystem`）首字段即 `mig_server_routine_t server`，另含 `start/end/maxsize/reserved/routine[N]`（`struct routine_descriptor`，其 `stub_routine` 为 void 返回）；
+  - `.defs` 例程**首参必须是 mach_port_t**（"Routine ping doesn't have a server port argument" 实证）；ServerPrefix/UserPrefix 分离 client/server 同名例程符号；
+  - `type T = array[] of int` 生成代码引用 `T` 但不产出 C typedef，需自行提供头（本项目改用内建 int 例程规避，数组版留档）。
+- **fileport（SPI）**：`fileport_makeport/makefd` 实测可用（fd→port→fd 往返、跨线程经 mach_msg 传 right 后还原 fd 写读一致）；`fileport_makeport(-1)` 返回 **EINVAL**（非 POSIX EBADF 惯例）。
+- **launchd 生命周期（M13）**：`KeepAlive=true` + `ThrottleInterval=1` 的 gui 域服务真实拉起；`launchctl kickstart -k` 杀旧起新（pid 变化 + 重连 roundtrip 可用）；`launchctl print` 可解析服务 pid。
+- **Apple Events（M14）**：`AESendMessage` 自发（kCurrentProcess, kAENoReply）在 headless runner **真实成功**（无 TCC 阻断）。
+- **Pasteboard（M15）**：`PasteboardCreate(kPasteboardUnique)` 私有剪贴板写读真实可用；**SDK 26 头文件不再导出 `kPasteboardUnique` 常量** → 按 Apple 历史文档值本地 `CFSTR("Apple CFPasteboard unique")` 兜底。
+- **M16 探针扩展**：`bootstrap_register` 声明仍在（servers/bootstrap.h，deprecated）；`sys/fileport.h` 存在。
 
 ## SDK 探针留档（probe_sdk_apis / test_probes CI 实证）
 
@@ -39,5 +56,5 @@
 
 ## 遗留（待用户批复）
 
-- `docs/macOS-IPC机制调研.md` §3 问题清单（13 条）未经逐条批复未修改；本文件与代码注释中的实证（LOCAL_PEEREID 缺失、MACH_SEND_Q_FULL 未定义、满队列阻塞语义等）可直接作为批复依据。
-- S2（M11–M16）待放行。
+- 调研档 §3 问题清单 13 条已按 CI 实证修订（docs 提交 e2645ce，2026-12-26），后续如再获新实证另行提请。
+- S1/S2 全部机制已实现并验证；bench 全量数据（非 --quick）可在本地以 `macos/build/apps/ipc_bench` 运行采集。

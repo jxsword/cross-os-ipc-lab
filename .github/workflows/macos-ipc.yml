@@ -25,7 +25,7 @@ jobs:
           sw_vers; xcodebuild -version; clang --version
           cmake --version || brew install cmake
       - name: Configure
-        run: cmake -S macos -B macos/build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S macos -B macos/build -DCMAKE_BUILD_TYPE=Release -DIPC_LAB_ENABLE_BENCH=ON
       - name: Build
         run: cmake --build macos/build --parallel
       - name: Test
@@ -36,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Configure (ASan+UBSan)
-        run: cmake -S macos -B macos/build -DCMAKE_BUILD_TYPE=Debug -DIPC_LAB_SANITIZE=address,undefined
+        run: cmake -S macos -B macos/build -DCMAKE_BUILD_TYPE=Debug -DIPC_LAB_SANITIZE=address,undefined -DIPC_LAB_ENABLE_BENCH=ON
       - name: Build
         run: cmake --build macos/build --parallel
       - name: Test

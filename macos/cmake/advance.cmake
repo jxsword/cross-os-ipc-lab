@@ -20,8 +20,9 @@ if(IPC_LAB_MIG_EXECUTABLE)
     message(FATAL_ERROR "mig 生成失败（rc=${IPC_MIG_RC}）")
   endif()
   # 留档：demux 命名（<subsystem>_server，无前缀）与例程前缀（CI 实证）
+  # 注意：CMake regex 中括号是分组符，勿在模式里使用未配对括号（CI 实证 configure 失败）
   file(READ "${IPC_MIG_DIR}/ipc_mig_server.h" IPC_MIG_SERVER_H)
-  string(REGEX MATCH "boolean_t [A-Za-z0-9_]+_server\(" IPC_MIG_DEMUX_DECL "${IPC_MIG_SERVER_H}")
+  string(REGEX MATCH "boolean_t [A-Za-z0-9_]+_server" IPC_MIG_DEMUX_DECL "${IPC_MIG_SERVER_H}")
   message(STATUS "[MIG-DEMUX] ${IPC_MIG_DEMUX_DECL}")
   add_library(ipc_mig STATIC
     "${IPC_MIG_DIR}/ipc_mig_user.c"
