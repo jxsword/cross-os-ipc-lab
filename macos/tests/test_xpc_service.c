@@ -719,7 +719,10 @@ static int run_daemon_role(const char *service, const char *logpath, int use_req
 
     xpc_connection_set_event_handler(listener, ^(xpc_object_t event) {
         if (event != NULL && xpc_get_type(event) == XPC_TYPE_CONNECTION) {
-            xpc_connection_t peer = (xpc_connection_t)event;
+            /* 事件对象仅 handler 期间有效：跨 handler 使用必须 retain
+             * （CI 实证：未 retain 时 handler 返回后连接被拆除，
+             *  client 收 "Connection interrupted"，daemon 进程仍存活） */
+            xpc_connection_t peer = (xpc_connection_t)xpc_retain(event);
 
             daemon_log("peer-accepted");
             xpc_connection_set_event_handler(peer, ^(xpc_object_t ev) {
