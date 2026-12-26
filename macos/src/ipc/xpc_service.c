@@ -20,6 +20,8 @@
 static xpc_object_t g_reply_holder = NULL;
 static dispatch_semaphore_t g_reply_sem = NULL;
 
+static int ipc_xpc_launchctl_capture(const char **args, char *buf, size_t cap);
+
 static void ipc_xpc_reply_handler(xpc_object_t reply)
 {
     if (g_reply_holder != NULL) {
