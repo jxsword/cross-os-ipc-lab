@@ -25,10 +25,12 @@ int ipc_xpc_send_with_reply(xpc_connection_t conn, xpc_object_t message,
  * 错误字典送达，无独立失效回调）。 */
 void ipc_xpc_set_event_handler(xpc_connection_t conn, xpc_handler_t handler);
 
-/* launchd plist 运行时生成（MachServices + ProgramArguments 指向 helper 绝对路径）。 */
+/* launchd plist 运行时生成（MachServices + ProgramArguments 指向 helper 绝对路径）。
+ * helper_arg3 可为 NULL（省略）；角色需服务名时传之（CI 实证：缺服务名致 helper
+ * argv[3]==NULL 退出 99，launchd 用例历史全程未真实执行的第二个根因）。 */
 int ipc_xpc_write_launchd_plist(const char *plist_path, const char *service_name,
                                 const char *helper_arg0, const char *helper_arg1,
-                                const char *helper_arg2);
+                                const char *helper_arg2, const char *helper_arg3);
 
 /*
  * launchd plist 运行时生成（M13：生命周期强化）。
@@ -36,7 +38,7 @@ int ipc_xpc_write_launchd_plist(const char *plist_path, const char *service_name
  */
 int ipc_xpc_write_launchd_plist_keepalive(const char *plist_path, const char *service_name,
                                           const char *helper_arg0, const char *helper_arg1,
-                                          const char *helper_arg2,
+                                          const char *helper_arg2, const char *helper_arg3,
                                           int keep_alive, int throttle_sec);
 
 /* launchctl bootstrap gui/$(id -u)；成功返回 0。

@@ -208,7 +208,7 @@ static void test_xpc_launchd_roundtrip(void)
     snprintf(plist, sizeof(plist), "%s/com.jxsword.ipclab.xpc.plist", dir);
     IPC_ASSERT(ipc_self_path(self, sizeof(self)) == 0);
     IPC_ASSERT(ipc_xpc_write_launchd_plist(plist, service, self, "--child",
-                                           "xpc_daemon") == 0);
+                                           "xpc_daemon", service) == 0);
     rc = ipc_xpc_launchctl_bootstrap_gui(plist, errbuf, sizeof(errbuf));
     if (rc != 0) {
         ipc_delete_tree(dir);
@@ -241,7 +241,7 @@ static void test_xpc_reconnect(void)
     snprintf(plist, sizeof(plist), "%s/com.jxsword.ipclab.xpccr.plist", dir);
     IPC_ASSERT(ipc_self_path(self, sizeof(self)) == 0);
     IPC_ASSERT(ipc_xpc_write_launchd_plist(plist, service, self, "--child",
-                                           "xpc_daemon") == 0);
+                                           "xpc_daemon", service) == 0);
     rc = ipc_xpc_launchctl_bootstrap_gui(plist, errbuf, sizeof(errbuf));
     if (rc != 0) {
         ipc_delete_tree(dir);
@@ -285,7 +285,7 @@ static void test_xpc_fd_pass(void)
     snprintf(plist, sizeof(plist), "%s/com.jxsword.ipclab.xpcfd.plist", dir);
     IPC_ASSERT(ipc_self_path(self, sizeof(self)) == 0);
     IPC_ASSERT(ipc_xpc_write_launchd_plist(plist, service, self, "--child",
-                                           "xpc_daemon") == 0);
+                                           "xpc_daemon", service) == 0);
     rc = ipc_xpc_launchctl_bootstrap_gui(plist, errbuf, sizeof(errbuf));
     if (rc != 0) {
         ipc_delete_tree(dir);
@@ -375,7 +375,7 @@ static void test_xpc_endpoint_pass(void)
     snprintf(plist, sizeof(plist), "%s/com.jxsword.ipclab.xpcep.plist", dir);
     IPC_ASSERT(ipc_self_path(self, sizeof(self)) == 0);
     IPC_ASSERT(ipc_xpc_write_launchd_plist(plist, service, self, "--child",
-                                           "xpc_daemon") == 0);
+                                           "xpc_daemon", service) == 0);
     rc = ipc_xpc_launchctl_bootstrap_gui(plist, errbuf, sizeof(errbuf));
     if (rc != 0) {
         ipc_delete_tree(dir);
@@ -459,7 +459,7 @@ static void test_xpc_peer_requirement(void)
     IPC_ASSERT(ipc_create_temp_dir(dir, sizeof(dir), "XPCPR") == 0);
     snprintf(plist, sizeof(plist), "%s/com.jxsword.ipclab.xpcpr.plist", dir);
     IPC_ASSERT(ipc_xpc_write_launchd_plist(plist, service, self, "--child",
-                                           "xpc_pr_daemon") == 0);
+                                           "xpc_pr_daemon", service) == 0);
     rc = ipc_xpc_launchctl_bootstrap_gui(plist, errbuf, sizeof(errbuf));
     if (rc != 0) {
         ipc_delete_tree(dir);

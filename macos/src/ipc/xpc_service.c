@@ -75,8 +75,8 @@ void ipc_xpc_set_event_handler(xpc_connection_t conn, xpc_handler_t handler)
 }
 
 int ipc_xpc_write_launchd_plist(const char *plist_path, const char *service_name,
-                               const char *helper_arg0, const char *helper_arg1,
-                               const char *helper_arg2)
+                                const char *helper_arg0, const char *helper_arg1,
+                                const char *helper_arg2, const char *helper_arg3)
 {
     FILE *f = fopen(plist_path, "w");
     int n;
@@ -84,35 +84,62 @@ int ipc_xpc_write_launchd_plist(const char *plist_path, const char *service_name
     if (f == NULL) {
         return -1;
     }
-    n = fprintf(f,
-                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-                "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
-                "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
-                "<plist version=\"1.0\">\n"
-                "<dict>\n"
-                "  <key>Label</key>\n"
-                "  <string>%s</string>\n"
-                "  <key>MachServices</key>\n"
-                "  <dict>\n"
-                "    <key>%s</key>\n"
-                "    <true/>\n"
-                "  </dict>\n"
-                "  <key>ProgramArguments</key>\n"
-                "  <array>\n"
-                "    <string>%s</string>\n"
-                "    <string>%s</string>\n"
-                "    <string>%s</string>\n"
-                "  </array>\n"
-                "</dict>\n"
-                "</plist>\n",
-                service_name, service_name, helper_arg0, helper_arg1, helper_arg2);
+    if (helper_arg3 != NULL) {
+        n = fprintf(f,
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                    "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
+                    "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+                    "<plist version=\"1.0\">\n"
+                    "<dict>\n"
+                    "  <key>Label</key>\n"
+                    "  <string>%s</string>\n"
+                    "  <key>MachServices</key>\n"
+                    "  <dict>\n"
+                    "    <key>%s</key>\n"
+                    "    <true/>\n"
+                    "  </dict>\n"
+                    "  <key>ProgramArguments</key>\n"
+                    "  <array>\n"
+                    "    <string>%s</string>\n"
+                    "    <string>%s</string>\n"
+                    "    <string>%s</string>\n"
+                    "    <string>%s</string>\n"
+                    "  </array>\n"
+                    "</dict>\n"
+                    "</plist>\n",
+                    service_name, service_name,
+                    helper_arg0, helper_arg1, helper_arg2, helper_arg3);
+    } else {
+        n = fprintf(f,
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                    "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
+                    "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+                    "<plist version=\"1.0\">\n"
+                    "<dict>\n"
+                    "  <key>Label</key>\n"
+                    "  <string>%s</string>\n"
+                    "  <key>MachServices</key>\n"
+                    "  <dict>\n"
+                    "    <key>%s</key>\n"
+                    "    <true/>\n"
+                    "  </dict>\n"
+                    "  <key>ProgramArguments</key>\n"
+                    "  <array>\n"
+                    "    <string>%s</string>\n"
+                    "    <string>%s</string>\n"
+                    "    <string>%s</string>\n"
+                    "  </array>\n"
+                    "</dict>\n"
+                    "</plist>\n",
+                    service_name, service_name, helper_arg0, helper_arg1, helper_arg2);
+    }
     fclose(f);
     return (n > 0) ? 0 : -1;
 }
 
 int ipc_xpc_write_launchd_plist_keepalive(const char *plist_path, const char *service_name,
                                           const char *helper_arg0, const char *helper_arg1,
-                                          const char *helper_arg2,
+                                          const char *helper_arg2, const char *helper_arg3,
                                           int keep_alive, int throttle_sec)
 {
     FILE *f = fopen(plist_path, "w");
@@ -121,34 +148,66 @@ int ipc_xpc_write_launchd_plist_keepalive(const char *plist_path, const char *se
     if (f == NULL) {
         return -1;
     }
-    n = fprintf(f,
-                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-                "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
-                "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
-                "<plist version=\"1.0\">\n"
-                "<dict>\n"
-                "  <key>Label</key>\n"
-                "  <string>%s</string>\n"
-                "  <key>MachServices</key>\n"
-                "  <dict>\n"
-                "    <key>%s</key>\n"
-                "    <true/>\n"
-                "  </dict>\n"
-                "  <key>KeepAlive</key>\n"
-                "  <%s/>\n"
-                "  <key>ThrottleInterval</key>\n"
-                "  <integer>%d</integer>\n"
-                "  <key>ProgramArguments</key>\n"
-                "  <array>\n"
-                "    <string>%s</string>\n"
-                "    <string>%s</string>\n"
-                "    <string>%s</string>\n"
-                "  </array>\n"
-                "</dict>\n"
-                "</plist>\n",
-                service_name, service_name,
-                keep_alive ? "true" : "false", throttle_sec,
-                helper_arg0, helper_arg1, helper_arg2);
+    if (helper_arg3 != NULL) {
+        n = fprintf(f,
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                    "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
+                    "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+                    "<plist version=\"1.0\">\n"
+                    "<dict>\n"
+                    "  <key>Label</key>\n"
+                    "  <string>%s</string>\n"
+                    "  <key>MachServices</key>\n"
+                    "  <dict>\n"
+                    "    <key>%s</key>\n"
+                    "    <true/>\n"
+                    "  </dict>\n"
+                    "  <key>KeepAlive</key>\n"
+                    "  <%s/>\n"
+                    "  <key>ThrottleInterval</key>\n"
+                    "  <integer>%d</integer>\n"
+                    "  <key>ProgramArguments</key>\n"
+                    "  <array>\n"
+                    "    <string>%s</string>\n"
+                    "    <string>%s</string>\n"
+                    "    <string>%s</string>\n"
+                    "    <string>%s</string>\n"
+                    "  </array>\n"
+                    "</dict>\n"
+                    "</plist>\n",
+                    service_name, service_name,
+                    keep_alive ? "true" : "false", throttle_sec,
+                    helper_arg0, helper_arg1, helper_arg2, helper_arg3);
+    } else {
+        n = fprintf(f,
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                    "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
+                    "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+                    "<plist version=\"1.0\">\n"
+                    "<dict>\n"
+                    "  <key>Label</key>\n"
+                    "  <string>%s</string>\n"
+                    "  <key>MachServices</key>\n"
+                    "  <dict>\n"
+                    "    <key>%s</key>\n"
+                    "    <true/>\n"
+                    "  </dict>\n"
+                    "  <key>KeepAlive</key>\n"
+                    "  <%s/>\n"
+                    "  <key>ThrottleInterval</key>\n"
+                    "  <integer>%d</integer>\n"
+                    "  <key>ProgramArguments</key>\n"
+                    "  <array>\n"
+                    "    <string>%s</string>\n"
+                    "    <string>%s</string>\n"
+                    "    <string>%s</string>\n"
+                    "  </array>\n"
+                    "</dict>\n"
+                    "</plist>\n",
+                    service_name, service_name,
+                    keep_alive ? "true" : "false", throttle_sec,
+                    helper_arg0, helper_arg1, helper_arg2);
+    }
     fclose(f);
     return (n > 0) ? 0 : -1;
 }
