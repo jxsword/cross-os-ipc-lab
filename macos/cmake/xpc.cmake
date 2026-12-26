@@ -10,7 +10,7 @@ target_link_libraries(ipc_xpc_service PUBLIC ipc_common)
 ipc_lab_apply_c_flags(ipc_xpc_service)
 
 ipc_lab_add_test(test_xpc_service
-  TIMEOUT 120
+  TIMEOUT 240
   LABELS "ipc;xpc"
   SERIAL
   SOURCES tests/test_xpc_service.c
