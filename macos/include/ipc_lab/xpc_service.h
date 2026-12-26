@@ -30,7 +30,8 @@ void ipc_xpc_set_event_handler(xpc_connection_t conn, xpc_handler_t handler);
  * argv[3]==NULL 退出 99，launchd 用例历史全程未真实执行的第二个根因）。 */
 int ipc_xpc_write_launchd_plist(const char *plist_path, const char *service_name,
                                 const char *helper_arg0, const char *helper_arg1,
-                                const char *helper_arg2, const char *helper_arg3);
+                                const char *helper_arg2, const char *helper_arg3,
+                                const char *helper_arg4);
 
 /*
  * launchd plist 运行时生成（M13：生命周期强化）。
@@ -39,6 +40,7 @@ int ipc_xpc_write_launchd_plist(const char *plist_path, const char *service_name
 int ipc_xpc_write_launchd_plist_keepalive(const char *plist_path, const char *service_name,
                                           const char *helper_arg0, const char *helper_arg1,
                                           const char *helper_arg2, const char *helper_arg3,
+                                          const char *helper_arg4,
                                           int keep_alive, int throttle_sec);
 
 /* launchctl bootstrap gui/$(id -u)；成功返回 0。

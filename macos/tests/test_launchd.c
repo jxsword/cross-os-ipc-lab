@@ -127,7 +127,7 @@ static void test_launchd_keepalive_kickstart(void)
     IPC_ASSERT(ipc_self_path(self, sizeof(self)) == 0);
     /* ProgramArguments = [self, --child, launchd_daemon, service]；KeepAlive + 1s 节流 */
     IPC_ASSERT(ipc_xpc_write_launchd_plist_keepalive(plist, service, self, "--child",
-                                                     "launchd_daemon", service, 1, 1) == 0);
+                                                     "launchd_daemon", service, NULL, 1, 1) == 0);
 
     rc = ipc_xpc_launchctl_bootstrap_gui(plist, errbuf, sizeof(errbuf));
     if (rc != 0) {

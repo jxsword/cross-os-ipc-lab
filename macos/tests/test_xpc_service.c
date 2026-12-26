@@ -57,6 +57,36 @@ static void wait_flag(const _Atomic int *flag, unsigned timeout_ms)
     }
 }
 
+/* daemon 里程碑落盘（launchd 服务 stdout 不可见，文件是唯一可观测面） */
+static void daemon_log(const char *path, const char *msg)
+{
+    FILE *f = (path != NULL) ? fopen(path, "a") : NULL;
+
+    if (f != NULL) {
+        fprintf(f, "%d: %s\n", (int)getpid(), msg);
+        fclose(f);
+    }
+}
+
+/* 测试失败时回读 daemon 日志（诊断用，stdout 经 ctest -V 可见） */
+static void dump_daemon_log(const char *path)
+{
+    FILE *f = (path != NULL) ? fopen(path, "r") : NULL;
+
+    if (f == NULL) {
+        ipc_out("[DAEMON-LOG] (no log file at %s)\n", (path != NULL) ? path : "(null)");
+        return;
+    }
+    {
+        char line[256];
+
+        while (fgets(line, sizeof(line), f) != NULL) {
+            ipc_out("[DAEMON-LOG] %s", line);
+        }
+    }
+    fclose(f);
+}
+
 /* codesign -d 解析二进制 Identifier（ad-hoc 亦有）；失败返回 -1。daemon 与测试共用。 */
 static int ipc_codesign_identifier_self(char *out, size_t cap)
 {
@@ -157,7 +187,7 @@ static void ipc_xpc_client_event_fn(xpc_object_t event)
 /* ---- 用例1/2（roundtrip/reconnect） ---- */
 
 static int roundtrip_once(const char *service, const char *hello_kind,
-                          const char *expect_ack)
+                          const char *expect_ack, const char *logpath)
 {
     xpc_connection_t conn;
     xpc_object_t msg;
@@ -181,7 +211,12 @@ static int roundtrip_once(const char *service, const char *hello_kind,
 
         if (k == NULL || strcmp(k, expect_ack) != 0) {
             rc = -3;
+            ipc_out("[XPC] reply kind=%s (expect %s)\n",
+                    (k != NULL) ? k : "(null)", expect_ack);
         }
+    }
+    if (rc != 0) {
+        dump_daemon_log(logpath);
     }
     if (reply != NULL) {
         xpc_release(reply);
@@ -199,6 +234,7 @@ static void test_xpc_launchd_roundtrip(void)
     char service[128];
     char self[IPC_LAB_PATH_MAX];
     char errbuf[512];
+    char logpath[IPC_LAB_PATH_MAX * 2];
     int unique;
     int rc;
 
@@ -206,9 +242,10 @@ static void test_xpc_launchd_roundtrip(void)
     snprintf(service, sizeof(service), "IPCLab.XPC.%d.%d", (int)getpid(), unique);
     IPC_ASSERT(ipc_create_temp_dir(dir, sizeof(dir), "XPC") == 0);
     snprintf(plist, sizeof(plist), "%s/com.jxsword.ipclab.xpc.plist", dir);
+    snprintf(logpath, sizeof(logpath), "%s/daemon.log", dir);
     IPC_ASSERT(ipc_self_path(self, sizeof(self)) == 0);
     IPC_ASSERT(ipc_xpc_write_launchd_plist(plist, service, self, "--child",
-                                           "xpc_daemon", service) == 0);
+                                           "xpc_daemon", service, logpath) == 0);
     rc = ipc_xpc_launchctl_bootstrap_gui(plist, errbuf, sizeof(errbuf));
     if (rc != 0) {
         ipc_delete_tree(dir);
@@ -217,7 +254,7 @@ static void test_xpc_launchd_roundtrip(void)
     }
 
     reset_ctx();
-    rc = roundtrip_once(service, "xpc-hello", "xpc-ack");
+    rc = roundtrip_once(service, "xpc-hello", "xpc-ack", logpath);
     IPC_ASSERT_MSG(rc == 0, "roundtrip rc=%d", rc);
 
     ipc_xpc_launchctl_bootout_gui(service);
@@ -231,6 +268,7 @@ static void test_xpc_reconnect(void)
     char service[128];
     char self[IPC_LAB_PATH_MAX];
     char errbuf[512];
+    char logpath[IPC_LAB_PATH_MAX * 2];
     int unique;
     int rc;
     int round;
@@ -239,9 +277,10 @@ static void test_xpc_reconnect(void)
     snprintf(service, sizeof(service), "IPCLab.XPCCR.%d.%d", (int)getpid(), unique);
     IPC_ASSERT(ipc_create_temp_dir(dir, sizeof(dir), "XPCCR") == 0);
     snprintf(plist, sizeof(plist), "%s/com.jxsword.ipclab.xpccr.plist", dir);
+    snprintf(logpath, sizeof(logpath), "%s/daemon.log", dir);
     IPC_ASSERT(ipc_self_path(self, sizeof(self)) == 0);
     IPC_ASSERT(ipc_xpc_write_launchd_plist(plist, service, self, "--child",
-                                           "xpc_daemon", service) == 0);
+                                           "xpc_daemon", service, logpath) == 0);
     rc = ipc_xpc_launchctl_bootstrap_gui(plist, errbuf, sizeof(errbuf));
     if (rc != 0) {
         ipc_delete_tree(dir);
@@ -251,7 +290,7 @@ static void test_xpc_reconnect(void)
 
     reset_ctx();
     for (round = 1; round <= 2; round++) {
-        rc = roundtrip_once(service, "xpc-hello", "xpc-ack");
+        rc = roundtrip_once(service, "xpc-hello", "xpc-ack", logpath);
         IPC_ASSERT_MSG(rc == 0, "round %d rc=%d (daemon persists across sessions)",
                        round, rc);
     }
@@ -269,6 +308,7 @@ static void test_xpc_fd_pass(void)
     char service[128];
     char self[IPC_LAB_PATH_MAX];
     char errbuf[512];
+    char logpath[IPC_LAB_PATH_MAX * 2];
     char fpath[IPC_LAB_PATH_MAX * 2];
     char marker[64];
     int unique;
@@ -283,9 +323,10 @@ static void test_xpc_fd_pass(void)
     snprintf(service, sizeof(service), "IPCLab.XPCFD.%d.%d", (int)getpid(), unique);
     IPC_ASSERT(ipc_create_temp_dir(dir, sizeof(dir), "XPCFD") == 0);
     snprintf(plist, sizeof(plist), "%s/com.jxsword.ipclab.xpcfd.plist", dir);
+    snprintf(logpath, sizeof(logpath), "%s/daemon.log", dir);
     IPC_ASSERT(ipc_self_path(self, sizeof(self)) == 0);
     IPC_ASSERT(ipc_xpc_write_launchd_plist(plist, service, self, "--child",
-                                           "xpc_daemon", service) == 0);
+                                           "xpc_daemon", service, logpath) == 0);
     rc = ipc_xpc_launchctl_bootstrap_gui(plist, errbuf, sizeof(errbuf));
     if (rc != 0) {
         ipc_delete_tree(dir);
@@ -322,6 +363,9 @@ static void test_xpc_fd_pass(void)
     xpc_dictionary_set_string(msg, "marker", marker);
     xpc_dictionary_set_value(msg, "fd", xfd);
     rc = ipc_xpc_send_with_reply(conn, msg, &reply, 10000);
+    if (rc != 0 || reply == NULL) {
+        dump_daemon_log(logpath);
+    }
     IPC_ASSERT_MSG(rc == 0 && reply != NULL, "fd roundtrip send rc=%d", rc);
     if (rc == 0 && reply != NULL) {
         const char *k = xpc_dictionary_get_string(reply, "kind");
@@ -362,6 +406,7 @@ static void test_xpc_endpoint_pass(void)
     char service[128];
     char self[IPC_LAB_PATH_MAX];
     char errbuf[512];
+    char logpath[IPC_LAB_PATH_MAX * 2];
     int unique;
     int rc;
     xpc_connection_t conn = NULL;
@@ -373,9 +418,10 @@ static void test_xpc_endpoint_pass(void)
     snprintf(service, sizeof(service), "IPCLab.XPCEP.%d.%d", (int)getpid(), unique);
     IPC_ASSERT(ipc_create_temp_dir(dir, sizeof(dir), "XPCEP") == 0);
     snprintf(plist, sizeof(plist), "%s/com.jxsword.ipclab.xpcep.plist", dir);
+    snprintf(logpath, sizeof(logpath), "%s/daemon.log", dir);
     IPC_ASSERT(ipc_self_path(self, sizeof(self)) == 0);
     IPC_ASSERT(ipc_xpc_write_launchd_plist(plist, service, self, "--child",
-                                           "xpc_daemon", service) == 0);
+                                           "xpc_daemon", service, logpath) == 0);
     rc = ipc_xpc_launchctl_bootstrap_gui(plist, errbuf, sizeof(errbuf));
     if (rc != 0) {
         ipc_delete_tree(dir);
@@ -396,8 +442,14 @@ static void test_xpc_endpoint_pass(void)
 
     /* daemon 在 peer accept 时即下发 offer */
     wait_flag(&g_ctx.got_offer, 10000);
+    if (atomic_load(&g_ctx.got_offer) == 0) {
+        dump_daemon_log(logpath);
+    }
     IPC_ASSERT_MSG(atomic_load(&g_ctx.got_offer) == 1, "endpoint offer not received");
     IPC_ASSERT(g_ctx.offer_ep != NULL);
+    if (g_ctx.offer_ep == NULL) {
+        goto out;
+    }
 
     epconn = xpc_connection_create_from_endpoint(g_ctx.offer_ep);
     IPC_ASSERT(epconn != NULL);
@@ -448,6 +500,7 @@ static void test_xpc_peer_requirement(void)
     char service[128];
     char self[IPC_LAB_PATH_MAX];
     char errbuf[512];
+    char logpath[IPC_LAB_PATH_MAX * 2];
     int unique;
     int rc;
 
@@ -458,8 +511,9 @@ static void test_xpc_peer_requirement(void)
     snprintf(service, sizeof(service), "IPCLab.XPCPR.%d.%d", (int)getpid(), unique);
     IPC_ASSERT(ipc_create_temp_dir(dir, sizeof(dir), "XPCPR") == 0);
     snprintf(plist, sizeof(plist), "%s/com.jxsword.ipclab.xpcpr.plist", dir);
+    snprintf(logpath, sizeof(logpath), "%s/daemon.log", dir);
     IPC_ASSERT(ipc_xpc_write_launchd_plist(plist, service, self, "--child",
-                                           "xpc_pr_daemon", service) == 0);
+                                           "xpc_pr_daemon", service, logpath) == 0);
     rc = ipc_xpc_launchctl_bootstrap_gui(plist, errbuf, sizeof(errbuf));
     if (rc != 0) {
         ipc_delete_tree(dir);
@@ -468,7 +522,7 @@ static void test_xpc_peer_requirement(void)
     }
 
     reset_ctx();
-    rc = roundtrip_once(service, "xpc-hello", "xpc-ack");
+    rc = roundtrip_once(service, "xpc-hello", "xpc-ack", logpath);
     if (rc != 0) {
         /* requirement 与 ad-hoc 身份不匹配 → 连接被拒：API 可调用已验证，降级 skip */
         ipc_xpc_launchctl_bootout_gui(service);
@@ -540,7 +594,7 @@ static void ipc_xpc_daemon_peer_event(xpc_connection_t peer, xpc_object_t event)
     }
 }
 
-static int run_daemon_role(const char *service, int use_requirement)
+static int run_daemon_role(const char *service, const char *logpath, int use_requirement)
 {
     char ident[256];
     xpc_connection_t listener;
@@ -549,8 +603,10 @@ static int run_daemon_role(const char *service, int use_requirement)
 
     listener = ipc_xpc_create_listener(service);
     if (listener == NULL) {
+        daemon_log(logpath, "listener-create-FAILED");
         return 2;
     }
+    daemon_log(logpath, "listener-ok");
     if (use_requirement) {
         /* 调用级验证：listener 级 requirement（12.0+）；peer 即本二进制 */
         if (ipc_codesign_identifier_self(ident, sizeof(ident)) == 0) {
@@ -558,7 +614,9 @@ static int run_daemon_role(const char *service, int use_requirement)
 
             snprintf(req, sizeof(req), "identifier \"%s\"", ident);
             xpc_connection_set_peer_code_signing_requirement(listener, req);
+            daemon_log(logpath, "requirement-set");
         } else {
+            daemon_log(logpath, "no-codesign-identity");
             xpc_connection_cancel(listener);
             xpc_release(listener);
             return 77; /* 无签名环境 → skip 语义 */
@@ -567,20 +625,24 @@ static int run_daemon_role(const char *service, int use_requirement)
     /* 匿名 listener + endpoint（官方模式）：accept peer 后即下发 offer */
     anon = xpc_connection_create(NULL, NULL);
     if (anon == NULL) {
+        daemon_log(logpath, "anon-create-FAILED");
         xpc_connection_cancel(listener);
         xpc_release(listener);
         return 2;
     }
     ep = xpc_endpoint_create(anon);
     if (ep == NULL) {
+        daemon_log(logpath, "endpoint-create-FAILED");
         xpc_connection_cancel(anon);
         xpc_release(anon);
         xpc_connection_cancel(listener);
         xpc_release(listener);
         return 2;
     }
+    daemon_log(logpath, "anon+endpoint-ok");
     xpc_connection_set_event_handler(anon, ^(xpc_object_t event) {
         if (event != NULL && xpc_get_type(event) == XPC_TYPE_CONNECTION) {
+            daemon_log(logpath, "ep-peer-accepted");
             if (g_ep_peer != NULL) {
                 xpc_release(g_ep_peer);
             }
@@ -592,6 +654,7 @@ static int run_daemon_role(const char *service, int use_requirement)
                     if (k != NULL && strcmp(k, "endpoint-hello") == 0) {
                         xpc_object_t reply = xpc_dictionary_create(NULL, NULL, 0);
 
+                        daemon_log(logpath, "endpoint-hello-received");
                         xpc_dictionary_set_string(reply, "kind", "endpoint-ack");
                         xpc_connection_send_message(g_ep_peer, reply);
                         xpc_release(reply);
@@ -607,6 +670,7 @@ static int run_daemon_role(const char *service, int use_requirement)
         if (event != NULL && xpc_get_type(event) == XPC_TYPE_CONNECTION) {
             xpc_connection_t peer = (xpc_connection_t)event;
 
+            daemon_log(logpath, "peer-accepted");
             xpc_connection_set_event_handler(peer, ^(xpc_object_t ev) {
                 ipc_xpc_daemon_peer_event(peer, ev);
             });
@@ -619,11 +683,14 @@ static int run_daemon_role(const char *service, int use_requirement)
                 xpc_dictionary_set_value(offer, "endpoint", ep);
                 xpc_connection_send_message(peer, offer);
                 xpc_release(offer);
+                daemon_log(logpath, "offer-sent");
             }
         }
     });
     xpc_connection_resume(listener);
+    daemon_log(logpath, "dispatch-entered");
     dispatch_main(); /* 常驻；bootout 结束 */
+    daemon_log(logpath, "dispatch-returned(UNEXPECTED)");
     return 0;
 }
 
@@ -631,11 +698,11 @@ static int run_child_role(int argc, char **argv)
 {
     const char *role = argv[2];
 
-    if (strcmp(role, "xpc_daemon") == 0 && argc >= 4) {
-        return run_daemon_role(argv[3], 0);
+    if (strcmp(role, "xpc_daemon") == 0 && argc >= 5) {
+        return run_daemon_role(argv[3], argv[4], 0);
     }
-    if (strcmp(role, "xpc_pr_daemon") == 0 && argc >= 4) {
-        return run_daemon_role(argv[3], 1);
+    if (strcmp(role, "xpc_pr_daemon") == 0 && argc >= 5) {
+        return run_daemon_role(argv[3], argv[4], 1);
     }
     return 99;
 }
