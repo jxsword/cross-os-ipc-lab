@@ -182,8 +182,22 @@ static void test_launchd_keepalive_kickstart(void)
                      (errbuf[0] != 0) ? errbuf : ipc_format_last_errno());
     }
 
-    /* KeepAlive 常驻：直接 roundtrip（launchd 已拉起） */
-    rc = ipc_m13_roundtrip(service);
+    /* KeepAlive 常驻：roundtrip（daemon 起动竞态以重试吸收，CI 实证） */
+    {
+        int attempt;
+
+        for (attempt = 0; attempt < 3; attempt++) {
+            rc = ipc_m13_roundtrip(service);
+            if (rc == 0) {
+                break;
+            }
+            {
+                struct timespec ts = {1, 0};
+
+                nanosleep(&ts, NULL);
+            }
+        }
+    }
     if (rc != 0) {
         m13_dump_daemon_log();
     }
@@ -216,8 +230,22 @@ static void test_launchd_keepalive_kickstart(void)
     IPC_ASSERT_MSG(pid2 > 0 && pid2 != pid1, "pid1=%d pid2=%d (restart not observed)",
                    (int)pid1, (int)pid2);
 
-    /* 重启后的服务可再次 roundtrip */
-    rc = ipc_m13_roundtrip(service);
+    /* 重启后的服务可再次 roundtrip（ThrottleInterval=1s，重试吸收） */
+    {
+        int attempt;
+
+        for (attempt = 0; attempt < 5; attempt++) {
+            rc = ipc_m13_roundtrip(service);
+            if (rc == 0) {
+                break;
+            }
+            {
+                struct timespec ts = {1, 0};
+
+                nanosleep(&ts, NULL);
+            }
+        }
+    }
     if (rc != 0) {
         m13_dump_daemon_log();
     }

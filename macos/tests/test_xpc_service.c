@@ -257,6 +257,30 @@ static int roundtrip_once(const char *service, const char *hello_kind,
     return rc;
 }
 
+/* 连接预热重试：launchd 按需拉起 daemon 有竞态窗口（CI 实证：首连接的 reply
+ * 在 daemon accept 前即被 "Connection interrupted" 拆除，daemon 随后仍处理消息）。
+ * 以 roundtrip 作探活循环；失败原因含 XPCErrorDescription（错误字典 kind=null）。 */
+static int roundtrip_with_retry(const char *service, const char *hello_kind,
+                                const char *expect_ack, const char *logpath,
+                                int attempts)
+{
+    int i;
+    int rc = -1;
+
+    for (i = 0; i < attempts; i++) {
+        rc = roundtrip_once(service, hello_kind, expect_ack, logpath);
+        if (rc == 0) {
+            return 0;
+        }
+        {
+            struct timespec ts = {0, 500 * 1000 * 1000};
+
+            nanosleep(&ts, NULL);
+        }
+    }
+    return rc;
+}
+
 static void test_xpc_launchd_roundtrip(void)
 {
     char dir[IPC_LAB_PATH_MAX];
@@ -284,9 +308,10 @@ static void test_xpc_launchd_roundtrip(void)
     }
 
     reset_ctx();
-    rc = roundtrip_once(service, "xpc-hello", "xpc-ack", logpath);
+    rc = roundtrip_with_retry(service, "xpc-hello", "xpc-ack", logpath, 4);
     IPC_ASSERT_MSG(rc == 0, "roundtrip rc=%d", rc);
 
+    reset_ctx();
     ipc_xpc_launchctl_bootout_gui(service);
     ipc_delete_tree(dir);
 }
@@ -320,11 +345,12 @@ static void test_xpc_reconnect(void)
 
     reset_ctx();
     for (round = 1; round <= 2; round++) {
-        rc = roundtrip_once(service, "xpc-hello", "xpc-ack", logpath);
+        rc = roundtrip_with_retry(service, "xpc-hello", "xpc-ack", logpath, 4);
         IPC_ASSERT_MSG(rc == 0, "round %d rc=%d (daemon persists across sessions)",
                        round, rc);
     }
 
+    reset_ctx();
     ipc_xpc_launchctl_bootout_gui(service);
     ipc_delete_tree(dir);
 }
@@ -372,6 +398,10 @@ static void test_xpc_fd_pass(void)
     }
     snprintf(marker, sizeof(marker), "xfd-marker-%d", (int)getpid());
     IPC_ASSERT(ipc_write_full(fd, marker, strlen(marker)) == 0);
+
+    /* 预热：等 daemon 起来（首连接竞态见 roundtrip_with_retry 注释） */
+    rc = roundtrip_with_retry(service, "xpc-hello", "xpc-ack", logpath, 4);
+    IPC_ASSERT_MSG(rc == 0, "warmup roundtrip rc=%d", rc);
 
     conn = ipc_xpc_create_client(service);
     IPC_ASSERT(conn != NULL);
@@ -423,6 +453,7 @@ out:
     if (fd >= 0) {
         close(fd);
     }
+    reset_ctx();
     ipc_xpc_launchctl_bootout_gui(service);
     ipc_delete_tree(dir);
 }
@@ -460,6 +491,9 @@ static void test_xpc_endpoint_pass(void)
     }
 
     reset_ctx();
+    rc = roundtrip_with_retry(service, "xpc-hello", "xpc-ack", logpath, 4);
+    IPC_ASSERT_MSG(rc == 0, "warmup roundtrip rc=%d", rc);
+
     conn = ipc_xpc_create_client(service);
     IPC_ASSERT(conn != NULL);
     if (conn == NULL) {
@@ -470,7 +504,7 @@ static void test_xpc_endpoint_pass(void)
     });
     xpc_connection_resume(conn);
 
-    /* daemon 在 peer accept 时即下发 offer */
+    /* daemon 对每个新 peer 都下发 offer */
     wait_flag(&g_ctx.got_offer, 10000);
     if (atomic_load(&g_ctx.got_offer) == 0) {
         dump_daemon_log(logpath);
@@ -552,7 +586,7 @@ static void test_xpc_peer_requirement(void)
     }
 
     reset_ctx();
-    rc = roundtrip_once(service, "xpc-hello", "xpc-ack", logpath);
+    rc = roundtrip_with_retry(service, "xpc-hello", "xpc-ack", logpath, 4);
     if (rc != 0) {
         /* requirement 与 ad-hoc 身份不匹配 → 连接被拒：API 可调用已验证，降级 skip */
         ipc_xpc_launchctl_bootout_gui(service);
@@ -562,6 +596,7 @@ static void test_xpc_peer_requirement(void)
     }
     ipc_out("[XPC-PR] peer requirement accepted connection\n");
 
+    reset_ctx();
     ipc_xpc_launchctl_bootout_gui(service);
     ipc_delete_tree(dir);
 }
