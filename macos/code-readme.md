@@ -6,7 +6,7 @@
 
 - `src/common/common.c` —— 输出（互斥串行化）、唯一名 `ipc_make_unique_name`（pid+单调时钟+序号）、`ipc_write_full`/`ipc_read_full`（EINTR/部分读写循环）。
 - `src/common/error.c` —— errno 环形缓冲格式化。
-- `src/common/test.c` —— 用例注册表框架；`IPC_SKIP` → `ipc_test_finish` 返回 77（ctest SKIP_RETURN_CODE）。
+- `src/common/test.c` —— 用例注册表框架；**用例级 skip 计数**（先做检查后 skip 的用例也计入 skip_cases），`ipc_test_finish`：全 skip 套件返回 77（ctest SKIP_RETURN_CODE）、混合套件返回 0——CI 实证教训：仅按 passes==0 判定会让全 skip 套件误报 Passed（test_xpc_service 教训）。
 - `src/common/harness.c` —— **跨进程基石**：`posix_spawn` 自身 + `--child <role>` argv 分派（子进程独立进程组）；`_NSGetExecutablePath`+realpath 自路径；`ipc_child_wait` 超时先 TERM 后 `killpg` KILL；`mkdtemp` 临时目录 + `nftw` 递归删除。
 
 ## 2. BSD 批量（步骤 2）
@@ -26,7 +26,7 @@
 
 - `src/ipc/cf_message_port.c` + `tests/test_cf_message_port.c` —— M03：**context 包装**（`CFMessagePortContext.info` 传用户指针，直接传 ctx 会得 NULL info——UBSan 实证）；dispatch queue 替代 RunLoop。
 - `src/ipc/cf_notify.c` + `tests/test_cf_notify.c` —— M04：distnoted 广播；注销负向断言（post 未注册名）。
-- `src/ipc/xpc_service.c` + `tests/test_xpc_service.c` —— M02：**handler 为 block**（Clang C 扩展，唯一例外，留档）；监听器事件处理器收到**对端连接**（非消息）→ 对端连接上再注册消息处理器；失效经错误字典 `XPCError=ConnectionInvalidated`；plist 运行时生成 + `launchctl bootstrap gui/$(id -u)`（回退 skip）。
+- `src/ipc/xpc_service.c` + `tests/test_xpc_service.c` —— M02：**launchd 标准 daemon 架构**（plist 拉起的 helper 当服务 listener、测试当 client——测试进程抢 listener 收不到对端连接，CI 实证）；**handler 为 block**（Clang C 扩展，唯一例外，留档）；listener 事件收到**对端连接**（非消息）→ 对端连接**必须 retain** 后再设处理器并 resume；**reply 正道 = `xpc_dictionary_create_reply(原始请求)`**（普通 dict 回发不构成 reply 且伴随 Connection interrupted）；plist 运行时生成（ProgramArguments 须含服务名）+ `launchctl bootstrap gui/<uid>`（**单参数域**；失败经 errbuf 携带 launchctl stderr skip）；五用例：roundtrip / reconnect / fd 传递（`xpc_fd_create`→`xpc_fd_dup` 读验）/ endpoint（daemon 匿名 listener → client 请求 get-endpoint → create_reply 回 offer → `create_from_endpoint` 反向通信）/ peer requirement（daemon 侧设 requirement，拒绝则按 PLAN §12 降级 skip）；launchd 按需拉起竞态以 roundtrip 探活重试吸收。
 - `tests/test_mach_port_cross.c` —— M01 补充：bootstrap 换位跨进程 send-right（skip 守卫）。
 
 ## 5. 合规与收尾（步骤 5/6）
@@ -40,7 +40,7 @@
 
 - `src/advance/mig/ipc_mig.defs` + `cmake/advance.cmake` + `tests/test_mig.c` —— M11：configure 期 `mig` 生成桩；**demux 函数名为 `<subsystem>_server`（不带 ServerPrefix）**，前缀仅作用于例程名 `ipc_mig_srv_*`；例程**首参必须 mach_port_t**；`array[] of int` 不产 typedef（内建 int 例程规避）；ASan 与合并 SEND+RCV stub 死锁 → sanitizer 构建守卫 skip（`IPC_LAB_SANITIZE_ENABLED`）。
 - `src/advance/fileport.c` + `tests/test_fileport.c` —— M12：fd↔port SPI；`makeport(-1)` 返回 **EINVAL**（非 EBADF）；`__has_include` 守卫 ENOSYS 存根。
-- `src/ipc/xpc_service.c`（KeepAlive plist/kickstart/print_pid）+ `tests/test_launchd.c` —— M13：`KeepAlive`+`ThrottleInterval`、`launchctl kickstart -k` 重启验证（pid 变化 + 重连 roundtrip）。
+- `src/ipc/xpc_service.c`（KeepAlive plist/kickstart/print_pid）+ `tests/test_launchd.c` —— M13：`KeepAlive`+`ThrottleInterval`、`launchctl kickstart -k` 重启验证（pid 变化 + 重连 roundtrip，daemon 里程碑文件日志 + SIGTERM 捕获留档）。
 - `src/advance/apple_events.c` + `tests/test_apple_events.c` —— M14：AESendMessage 自发（kAENoReply）；headless 行为非确定（守卫覆盖）。
 - `src/advance/pasteboard.c` + `tests/test_pasteboard.c` —— M15：`kPasteboardUnique` **SDK 26 不再导出**（本地 CFSTR 兜底）；私有唯一剪贴板。
 - `apps/ipc_bench.c` + `cmake/bench.cmake` —— M16：mach_msg/pipe/uds/shm 往返基准（`IPC_LAB_ENABLE_BENCH` 门控，`--quick` CI 冒烟）。
@@ -66,3 +66,5 @@
 | listener 收到的 peer 连接跨 handler 使用必须 retain | test_xpc_service.c |
 | launchd 按需拉起竞态以 roundtrip 探活重试吸收 | test_xpc_service.c |
 | `bootstrap_register` 注册 task right 被拒（kr=112）恒 skip | test_mach_port_cross.c、RESULTS.md |
+| fd 从 XPC fd 对象提取用 `xpc_fd_dup`（dup 语义，调用方 close；无 xpc_fd getter） | test_xpc_service.c |
+| 测试进程不能抢当 launchd 服务 listener（daemon 架构） | test_xpc_service.c 头注释 |
