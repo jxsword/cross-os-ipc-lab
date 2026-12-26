@@ -9,6 +9,7 @@ typedef struct ipc_test_state {
     int passes;
     int failures;
     int skips;
+    int skip_cases; /* 以 skip 结束的用例数（finish 的 77 判定依据） */
 } ipc_test_state;
 
 static ipc_test_state g_test;
@@ -120,7 +121,11 @@ int ipc_test_run_cases(const ipc_test_case *cases, size_t count)
         g_test.cases++;
         if (g_test.failures > fail_before) {
             ipc_out("[FAIL] %s\n", (cases[i].name != NULL) ? cases[i].name : "(unnamed)");
-        } else if (g_test.checks == check_before && g_test.skips > skip_before) {
+        } else if (g_test.skips > skip_before) {
+            /* 本用例内发生过 skip（含先做了部分检查后 skip）：计为 skip 用例。
+             * CI 实证教训：仅按 passes==0 判定会漏掉「先检查后 skip」的用例，
+             * 使全 skip 套件误报 Passed（test_xpc_service 教训）。 */
+            g_test.skip_cases++;
             ipc_out("[SKIP] %s\n", (cases[i].name != NULL) ? cases[i].name : "(unnamed)");
         } else {
             ipc_out("[PASS] %s\n", (cases[i].name != NULL) ? cases[i].name : "(unnamed)");
@@ -131,13 +136,14 @@ int ipc_test_run_cases(const ipc_test_case *cases, size_t count)
 
 int ipc_test_finish(void)
 {
-    ipc_out("[SUMMARY] %s: cases=%d checks=%d passed=%d failed=%d skipped=%d\n",
+    ipc_out("[SUMMARY] %s: cases=%d checks=%d passed=%d failed=%d skipped=%d skip_cases=%d\n",
             ipc_test_suite(), g_test.cases, g_test.checks, g_test.passes,
-            g_test.failures, g_test.skips);
+            g_test.failures, g_test.skips, g_test.skip_cases);
     if (g_test.failures > 0) {
         return 1;
     }
-    if (g_test.passes == 0 && g_test.skips > 0) {
+    /* 全部用例均 skip（或无用例但有全局 skip）→ 77；混合套件仍返回 0（部分实跑） */
+    if (g_test.skips > 0 && (g_test.cases == 0 || g_test.skip_cases == g_test.cases)) {
         return 77; /* CTest SKIP_RETURN_CODE */
     }
     return 0;

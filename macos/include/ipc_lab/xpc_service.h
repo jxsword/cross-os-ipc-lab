@@ -39,8 +39,9 @@ int ipc_xpc_write_launchd_plist_keepalive(const char *plist_path, const char *se
                                           const char *helper_arg2,
                                           int keep_alive, int throttle_sec);
 
-/* launchctl bootstrap gui/$(id -u)；成功返回 0。 */
-int ipc_xpc_launchctl_bootstrap_gui(const char *plist_path);
+/* launchctl bootstrap gui/$(id -u)；成功返回 0。
+ * errbuf 非空时捕获 launchctl 的 stdout+stderr（诊断 skip 原因，CI 实证镜像漂移）。 */
+int ipc_xpc_launchctl_bootstrap_gui(const char *plist_path, char *errbuf, size_t cap);
 /* launchctl bootout 清理（幂等，失败不视为错误）。 */
 void ipc_xpc_launchctl_bootout_gui(const char *service_name);
 

@@ -151,36 +151,23 @@ int ipc_xpc_write_launchd_plist_keepalive(const char *plist_path, const char *se
     return (n > 0) ? 0 : -1;
 }
 
-int ipc_xpc_launchctl_bootstrap_gui(const char *plist_path)
+int ipc_xpc_launchctl_bootstrap_gui(const char *plist_path, char *errbuf, size_t cap)
 {
-    pid_t pid = fork();
-    int status = 0;
+    char uid_str[32];
+    const char *args[6];
 
-    if (pid < 0) {
+    if (plist_path == NULL) {
+        errno = EINVAL;
         return -1;
     }
-    if (pid == 0) {
-        char uid_str[32];
-        char *argv[8];
-        int i = 0;
-
-        snprintf(uid_str, sizeof(uid_str), "%d", (int)geteuid());
-        argv[i++] = "launchctl";
-        argv[i++] = "bootstrap";
-        argv[i++] = "gui";
-        argv[i++] = uid_str;
-        argv[i++] = (char *)plist_path;
-        argv[i] = NULL;
-        execvp("launchctl", argv);
-        _exit(127);
-    }
-    if (waitpid(pid, &status, 0) < 0) {
-        return -1;
-    }
-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
-        return -1;
-    }
-    return 0;
+    snprintf(uid_str, sizeof(uid_str), "%d", (int)geteuid());
+    args[0] = "launchctl";
+    args[1] = "bootstrap";
+    args[2] = "gui";
+    args[3] = uid_str;
+    args[4] = (char *)plist_path;
+    args[5] = NULL;
+    return ipc_xpc_launchctl_capture(args, errbuf, cap);
 }
 
 void ipc_xpc_launchctl_bootout_gui(const char *service_name)
@@ -209,7 +196,7 @@ void ipc_xpc_launchctl_bootout_gui(const char *service_name)
     (void)waitpid(pid, &status, 0);
 }
 
-/* fork+exec launchctl，收集 stdout 到 buf（供 print 解析）。 */
+/* fork+exec launchctl，收集 stdout+stderr 到 buf（供 print/诊断解析）。 */
 static int ipc_xpc_launchctl_capture(const char **args, char *buf, size_t cap)
 {
     int pipefd[2];
@@ -231,6 +218,7 @@ static int ipc_xpc_launchctl_capture(const char **args, char *buf, size_t cap)
 
         close(pipefd[0]);
         dup2(pipefd[1], STDOUT_FILENO);
+        dup2(pipefd[1], STDERR_FILENO);
         close(pipefd[1]);
         while (args[i] != NULL && i < 7) {
             argv[i] = (char *)args[i];

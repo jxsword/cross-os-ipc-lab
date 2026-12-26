@@ -250,6 +250,7 @@ static void test_xpc_launchd_roundtrip(void)
     char plist[IPC_LAB_PATH_MAX];
     char service[128];
     char self[IPC_LAB_PATH_MAX];
+    char errbuf[512];
     int unique;
     int rc;
     xpc_connection_t listener;
@@ -262,11 +263,11 @@ static void test_xpc_launchd_roundtrip(void)
     IPC_ASSERT(ipc_xpc_write_launchd_plist(plist, service, self, "--child",
                                            "xpc_helper") == 0);
 
-    rc = ipc_xpc_launchctl_bootstrap_gui(plist);
+    rc = ipc_xpc_launchctl_bootstrap_gui(plist, errbuf, sizeof(errbuf));
     if (rc != 0) {
         ipc_delete_tree(dir);
         IPC_SKIP_FMT("launchctl bootstrap gui/$(id -u) failed: %s",
-                     ipc_format_last_errno());
+                     (errbuf[0] != 0) ? errbuf : ipc_format_last_errno());
     }
 
     reset_ctx();
@@ -318,6 +319,7 @@ static void test_xpc_reconnect(void)
     char plist[IPC_LAB_PATH_MAX];
     char service[128];
     char self[IPC_LAB_PATH_MAX];
+    char errbuf[512];
     int unique;
     int rc;
     xpc_connection_t listener;
@@ -330,10 +332,10 @@ static void test_xpc_reconnect(void)
     IPC_ASSERT(ipc_self_path(self, sizeof(self)) == 0);
     IPC_ASSERT(ipc_xpc_write_launchd_plist(plist, service, self, "--child",
                                            "xpc_helper") == 0);
-    rc = ipc_xpc_launchctl_bootstrap_gui(plist);
+    rc = ipc_xpc_launchctl_bootstrap_gui(plist, errbuf, sizeof(errbuf));
     if (rc != 0) {
         ipc_delete_tree(dir);
-        IPC_SKIP_FMT("launchctl bootstrap failed: %s", ipc_format_last_errno());
+        IPC_SKIP_FMT("launchctl bootstrap failed: %s", (errbuf[0] != 0) ? errbuf : ipc_format_last_errno());
     }
 
     reset_ctx();
@@ -382,6 +384,7 @@ static void test_xpc_fd_pass(void)
     char plist[IPC_LAB_PATH_MAX];
     char service[128];
     char self[IPC_LAB_PATH_MAX];
+    char errbuf[512];
     int unique;
     int rc;
     xpc_connection_t listener;
@@ -393,10 +396,10 @@ static void test_xpc_fd_pass(void)
     IPC_ASSERT(ipc_self_path(self, sizeof(self)) == 0);
     IPC_ASSERT(ipc_xpc_write_launchd_plist(plist, service, self, "--child",
                                            "xpc_fd_helper") == 0);
-    rc = ipc_xpc_launchctl_bootstrap_gui(plist);
+    rc = ipc_xpc_launchctl_bootstrap_gui(plist, errbuf, sizeof(errbuf));
     if (rc != 0) {
         ipc_delete_tree(dir);
-        IPC_SKIP_FMT("launchctl bootstrap failed: %s", ipc_format_last_errno());
+        IPC_SKIP_FMT("launchctl bootstrap failed: %s", (errbuf[0] != 0) ? errbuf : ipc_format_last_errno());
     }
 
     reset_ctx();
@@ -443,6 +446,7 @@ static void test_xpc_endpoint_pass(void)
     char plist[IPC_LAB_PATH_MAX];
     char service[128];
     char self[IPC_LAB_PATH_MAX];
+    char errbuf[512];
     int unique;
     int rc;
     xpc_connection_t listener;
@@ -455,10 +459,10 @@ static void test_xpc_endpoint_pass(void)
     IPC_ASSERT(ipc_self_path(self, sizeof(self)) == 0);
     IPC_ASSERT(ipc_xpc_write_launchd_plist(plist, service, self, "--child",
                                            "xpc_endpoint_helper") == 0);
-    rc = ipc_xpc_launchctl_bootstrap_gui(plist);
+    rc = ipc_xpc_launchctl_bootstrap_gui(plist, errbuf, sizeof(errbuf));
     if (rc != 0) {
         ipc_delete_tree(dir);
-        IPC_SKIP_FMT("launchctl bootstrap failed: %s", ipc_format_last_errno());
+        IPC_SKIP_FMT("launchctl bootstrap failed: %s", (errbuf[0] != 0) ? errbuf : ipc_format_last_errno());
     }
 
     reset_ctx();
@@ -531,6 +535,7 @@ static void test_xpc_peer_requirement(void)
     char plist[IPC_LAB_PATH_MAX];
     char service[128];
     char self[IPC_LAB_PATH_MAX];
+    char errbuf[512];
     char ident[256];
     char req[320];
     int unique;
@@ -553,10 +558,10 @@ static void test_xpc_peer_requirement(void)
     snprintf(plist, sizeof(plist), "%s/com.jxsword.ipclab.xpcpr.plist", dir);
     IPC_ASSERT(ipc_xpc_write_launchd_plist(plist, service, self, "--child",
                                            "xpc_helper") == 0);
-    rc = ipc_xpc_launchctl_bootstrap_gui(plist);
+    rc = ipc_xpc_launchctl_bootstrap_gui(plist, errbuf, sizeof(errbuf));
     if (rc != 0) {
         ipc_delete_tree(dir);
-        IPC_SKIP_FMT("launchctl bootstrap failed: %s", ipc_format_last_errno());
+        IPC_SKIP_FMT("launchctl bootstrap failed: %s", (errbuf[0] != 0) ? errbuf : ipc_format_last_errno());
     }
 
     reset_ctx();

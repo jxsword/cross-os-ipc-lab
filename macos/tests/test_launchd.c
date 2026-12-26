@@ -114,6 +114,7 @@ static void test_launchd_keepalive_kickstart(void)
     char plist[IPC_LAB_PATH_MAX];
     char service[128];
     char self[IPC_LAB_PATH_MAX];
+    char errbuf[512];
     int unique;
     int rc;
     pid_t pid1 = -1;
@@ -128,11 +129,11 @@ static void test_launchd_keepalive_kickstart(void)
     IPC_ASSERT(ipc_xpc_write_launchd_plist_keepalive(plist, service, self, "--child",
                                                      "launchd_daemon", 1, 1) == 0);
 
-    rc = ipc_xpc_launchctl_bootstrap_gui(plist);
+    rc = ipc_xpc_launchctl_bootstrap_gui(plist, errbuf, sizeof(errbuf));
     if (rc != 0) {
         ipc_delete_tree(dir);
         IPC_SKIP_FMT("launchctl bootstrap gui/$(id -u) failed: %s",
-                     ipc_format_last_errno());
+                     (errbuf[0] != 0) ? errbuf : ipc_format_last_errno());
     }
 
     /* KeepAlive 常驻：直接 roundtrip（launchd 已拉起） */
