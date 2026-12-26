@@ -10,6 +10,12 @@ set(CMAKE_C_EXTENSIONS OFF)
 option(IPC_LAB_SANITIZE "Enable AddressSanitizer + UndefinedBehaviorSanitizer" OFF)
 option(IPC_LAB_ENABLE_BENCH "Enable S2 M16 benchmark targets" OFF)
 
+if(IPC_LAB_SANITIZE)
+  # 供测试按守卫 skip（如 test_mig：ASan mach_msg 拦截器与 mig client stub
+  # 合并 send+rcv 死锁，CI 实证 run 51902661594；RPC 语义在 Release job 验证）
+  add_compile_definitions(IPC_LAB_SANITIZE_ENABLED=1)
+endif()
+
 include(CTest)
 include(cmake/compiler_checks.cmake)
 
