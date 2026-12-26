@@ -79,7 +79,7 @@ static void daemon_sig_handler(int sig)
     _exit(128 + sig);
 }
 
-/* 测试失败时回读 daemon 日志（诊断用，stdout 经 ctest -V 可见） */
+/* 测试失败时回读 daemon 日志（诊断用，stdout 经 ctest -V 可见）+ daemon 存活判定 */
 static void dump_daemon_log(const char *path)
 {
     FILE *f = (path != NULL) ? fopen(path, "r") : NULL;
@@ -90,9 +90,21 @@ static void dump_daemon_log(const char *path)
     }
     {
         char line[256];
+        int pid = -1;
 
         while (fgets(line, sizeof(line), f) != NULL) {
             ipc_out("[DAEMON-LOG] %s", line);
+            if (pid < 0) {
+                pid = atoi(line); /* 首行 "%d: msg" */
+            }
+        }
+        if (pid > 0) {
+            if (kill(pid, 0) == 0) {
+                ipc_out("[DAEMON] pid %d ALIVE after failure\n", pid);
+            } else {
+                ipc_out("[DAEMON] pid %d DEAD (errno=%s)\n", pid,
+                        ipc_format_last_errno());
+            }
         }
     }
     fclose(f);
@@ -581,6 +593,7 @@ static void ipc_xpc_daemon_peer_event(xpc_connection_t peer, xpc_object_t event)
             xpc_dictionary_set_string(reply, "kind", "xpc-ack");
             xpc_connection_send_message(peer, reply);
             xpc_release(reply);
+            daemon_log("ack-sent");
             /* 再下发 endpoint offer（unsolicited，落 client 事件处理器） */
             if (g_daemon_ep != NULL) {
                 xpc_object_t offer = xpc_dictionary_create(NULL, NULL, 0);
@@ -589,7 +602,7 @@ static void ipc_xpc_daemon_peer_event(xpc_connection_t peer, xpc_object_t event)
                 xpc_dictionary_set_value(offer, "endpoint", g_daemon_ep);
                 xpc_connection_send_message(peer, offer);
                 xpc_release(offer);
-                daemon_log("offer-sent-after-ack");
+                daemon_log("offer-sent");
             }
             return;
         }
