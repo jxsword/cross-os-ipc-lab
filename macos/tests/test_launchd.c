@@ -26,12 +26,46 @@
 #endif
 
 static xpc_connection_t g_m13_peer;
+static char g_dlog_path[IPC_LAB_PATH_MAX * 2]; /* daemon 里程碑日志（daemon+测试共用路径） */
+
+static void m13_daemon_log(const char *msg)
+{
+    FILE *f = fopen(g_dlog_path, "a");
+
+    if (f != NULL) {
+        fprintf(f, "%d: %s\n", (int)getpid(), msg);
+        fclose(f);
+    }
+}
+
+static void m13_sig_handler(int sig)
+{
+    m13_daemon_log((sig == SIGTERM) ? "SIGTERM-received" :
+                   (sig == SIGINT)  ? "SIGINT-received" : "SIGHUP-received");
+    _exit(128 + sig);
+}
+
+static void m13_dump_daemon_log(void)
+{
+    FILE *f = fopen(g_dlog_path, "r");
+    char line[256];
+
+    if (f == NULL) {
+        ipc_out("[M13-LOG] (no log file)\n");
+        return;
+    }
+    while (fgets(line, sizeof(line), f) != NULL) {
+        ipc_out("[M13-LOG] %s", line);
+    }
+    fclose(f);
+}
 
 static void ipc_m13_peer_event(xpc_object_t event)
 {
     if (event == NULL || xpc_get_type(event) != XPC_TYPE_DICTIONARY) {
         return;
     }
+    m13_daemon_log("ping-received");
     {
         xpc_object_t reply = xpc_dictionary_create(NULL, NULL, 0);
 
@@ -39,6 +73,7 @@ static void ipc_m13_peer_event(xpc_object_t event)
             xpc_dictionary_set_string(reply, "kind", "m13-ack");
             xpc_connection_send_message(g_m13_peer, reply);
             xpc_release(reply);
+            m13_daemon_log("ack-sent");
         }
     }
 }
@@ -48,6 +83,7 @@ static void ipc_m13_listener_event(xpc_object_t event)
     if (event == NULL || xpc_get_type(event) != XPC_TYPE_CONNECTION) {
         return;
     }
+    m13_daemon_log("peer-accepted");
     g_m13_peer = (xpc_connection_t)xpc_retain(event);
     xpc_connection_set_event_handler(g_m13_peer, ^(xpc_object_t ev) {
         ipc_m13_peer_event(ev);
@@ -79,6 +115,7 @@ static int ipc_m13_roundtrip(const char *service)
 
         if (k == NULL || strcmp(k, "m13-ack") != 0) {
             rc = -3;
+            ipc_out("[M13] reply kind=%s (expect m13-ack)\n", (k != NULL) ? k : "(null)");
         }
     }
     if (reply != NULL) {
@@ -124,10 +161,12 @@ static void test_launchd_keepalive_kickstart(void)
     snprintf(service, sizeof(service), "IPCLab.M13.%d.%d", (int)getpid(), unique);
     IPC_ASSERT(ipc_create_temp_dir(dir, sizeof(dir), "M13") == 0);
     snprintf(plist, sizeof(plist), "%s/com.jxsword.ipclab.m13.plist", dir);
+    snprintf(g_dlog_path, sizeof(g_dlog_path), "%s/daemon.log", dir);
     IPC_ASSERT(ipc_self_path(self, sizeof(self)) == 0);
-    /* ProgramArguments = [self, --child, launchd_daemon, service]；KeepAlive + 1s 节流 */
+    /* ProgramArguments = [self, --child, launchd_daemon, service, log]；KeepAlive + 1s 节流 */
     IPC_ASSERT(ipc_xpc_write_launchd_plist_keepalive(plist, service, self, "--child",
-                                                     "launchd_daemon", service, NULL, 1, 1) == 0);
+                                                     "launchd_daemon", service,
+                                                     g_dlog_path, 1, 1) == 0);
 
     rc = ipc_xpc_launchctl_bootstrap_gui(plist, errbuf, sizeof(errbuf));
     if (rc != 0) {
@@ -138,6 +177,9 @@ static void test_launchd_keepalive_kickstart(void)
 
     /* KeepAlive 常驻：直接 roundtrip（launchd 已拉起） */
     rc = ipc_m13_roundtrip(service);
+    if (rc != 0) {
+        m13_dump_daemon_log();
+    }
     IPC_ASSERT_MSG(rc == 0, "roundtrip#1 rc=%d", rc);
 
     IPC_ASSERT(ipc_xpc_launchctl_print_pid(service, &pid1) == 0);
@@ -169,6 +211,9 @@ static void test_launchd_keepalive_kickstart(void)
 
     /* 重启后的服务可再次 roundtrip */
     rc = ipc_m13_roundtrip(service);
+    if (rc != 0) {
+        m13_dump_daemon_log();
+    }
     IPC_ASSERT_MSG(rc == 0, "roundtrip#2 rc=%d", rc);
 
     ipc_xpc_launchctl_bootout_gui(service);
@@ -183,16 +228,25 @@ static int run_child_role(int argc, char **argv)
 {
     const char *role = argv[2];
 
-    if (strcmp(role, "launchd_daemon") == 0 && argc >= 4) {
-        xpc_connection_t listener = ipc_xpc_create_listener(argv[3]);
+    if (strcmp(role, "launchd_daemon") == 0 && argc >= 5) {
+        xpc_connection_t listener;
 
+        snprintf(g_dlog_path, sizeof(g_dlog_path), "%s", argv[4]);
+        signal(SIGTERM, m13_sig_handler);
+        signal(SIGINT, m13_sig_handler);
+        signal(SIGHUP, m13_sig_handler);
+        m13_daemon_log("spawned");
+        listener = ipc_xpc_create_listener(argv[3]);
         if (listener == NULL) {
+            m13_daemon_log("listener-create-FAILED");
             return 2;
         }
+        m13_daemon_log("listener-ok");
         xpc_connection_set_event_handler(listener, ^(xpc_object_t event) {
             ipc_m13_listener_event(event);
         });
         xpc_connection_resume(listener);
+        m13_daemon_log("dispatch-entered");
         dispatch_main(); /* 常驻；launchd SIGTERM 结束 */
         return 0;
     }

@@ -23,6 +23,7 @@
 
 #include <dispatch/dispatch.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -35,7 +36,8 @@ typedef struct {
 } ipc_xpc_ctx;
 
 static ipc_xpc_ctx g_ctx;
-static xpc_connection_t g_ep_peer; /* endpoint 反向连接（daemon 侧） */
+static xpc_connection_t g_ep_peer;  /* endpoint 反向连接（daemon 侧） */
+static xpc_object_t g_daemon_ep;    /* daemon 持有的 endpoint（hello-ack 后下发） */
 
 static void reset_ctx(void)
 {
@@ -58,14 +60,23 @@ static void wait_flag(const _Atomic int *flag, unsigned timeout_ms)
 }
 
 /* daemon 里程碑落盘（launchd 服务 stdout 不可见，文件是唯一可观测面） */
-static void daemon_log(const char *path, const char *msg)
+static const char *g_dlog_path; /* daemon 侧日志路径（argv[4]，进程生命周期内有效） */
+
+static void daemon_log(const char *msg)
 {
-    FILE *f = (path != NULL) ? fopen(path, "a") : NULL;
+    FILE *f = (g_dlog_path != NULL) ? fopen(g_dlog_path, "a") : NULL;
 
     if (f != NULL) {
         fprintf(f, "%d: %s\n", (int)getpid(), msg);
         fclose(f);
     }
+}
+
+static void daemon_sig_handler(int sig)
+{
+    daemon_log((sig == SIGTERM) ? "SIGTERM-received" :
+               (sig == SIGINT)  ? "SIGINT-received" : "SIGHUP-received");
+    _exit(128 + sig);
 }
 
 /* 测试失败时回读 daemon 日志（诊断用，stdout 经 ctest -V 可见） */
@@ -557,9 +568,22 @@ static void ipc_xpc_daemon_peer_event(xpc_connection_t peer, xpc_object_t event)
         if (kind != NULL && strcmp(kind, "xpc-hello") == 0) {
             xpc_object_t reply = xpc_dictionary_create(NULL, NULL, 0);
 
+            daemon_log("hello-received");
+            /* 先回 ack（XPC reply 按 FIFO 关联：先 reply 后 unsolicited，
+             * 否则先发的 offer 会被当成 client 首个请求的 reply——CI 实证） */
             xpc_dictionary_set_string(reply, "kind", "xpc-ack");
             xpc_connection_send_message(peer, reply);
             xpc_release(reply);
+            /* 再下发 endpoint offer（unsolicited，落 client 事件处理器） */
+            if (g_daemon_ep != NULL) {
+                xpc_object_t offer = xpc_dictionary_create(NULL, NULL, 0);
+
+                xpc_dictionary_set_string(offer, "kind", "endpoint-offer");
+                xpc_dictionary_set_value(offer, "endpoint", g_daemon_ep);
+                xpc_connection_send_message(peer, offer);
+                xpc_release(offer);
+                daemon_log("offer-sent-after-ack");
+            }
             return;
         }
     }
@@ -572,6 +596,7 @@ static void ipc_xpc_daemon_peer_event(xpc_connection_t peer, xpc_object_t event)
             int fd = xpc_fd_dup(xfd);
             int ok = 0;
 
+            daemon_log("fd-received");
             if (fd >= 0) {
                 char buf[64];
                 ssize_t n = pread(fd, buf, sizeof(buf) - 1, 0);
@@ -589,6 +614,7 @@ static void ipc_xpc_daemon_peer_event(xpc_connection_t peer, xpc_object_t event)
                 xpc_dictionary_set_bool(reply, "ok", ok);
                 xpc_connection_send_message(peer, reply);
                 xpc_release(reply);
+                daemon_log(ok ? "fd-verified-ok" : "fd-verified-MISMATCH");
             }
         }
     }
@@ -599,14 +625,19 @@ static int run_daemon_role(const char *service, const char *logpath, int use_req
     char ident[256];
     xpc_connection_t listener;
     xpc_connection_t anon;
-    xpc_object_t ep;
+
+    g_dlog_path = logpath;
+    signal(SIGTERM, daemon_sig_handler);
+    signal(SIGINT, daemon_sig_handler);
+    signal(SIGHUP, daemon_sig_handler);
+    daemon_log("spawned");
 
     listener = ipc_xpc_create_listener(service);
     if (listener == NULL) {
-        daemon_log(logpath, "listener-create-FAILED");
+        daemon_log("listener-create-FAILED");
         return 2;
     }
-    daemon_log(logpath, "listener-ok");
+    daemon_log("listener-ok");
     if (use_requirement) {
         /* 调用级验证：listener 级 requirement（12.0+）；peer 即本二进制 */
         if (ipc_codesign_identifier_self(ident, sizeof(ident)) == 0) {
@@ -614,35 +645,35 @@ static int run_daemon_role(const char *service, const char *logpath, int use_req
 
             snprintf(req, sizeof(req), "identifier \"%s\"", ident);
             xpc_connection_set_peer_code_signing_requirement(listener, req);
-            daemon_log(logpath, "requirement-set");
+            daemon_log("requirement-set");
         } else {
-            daemon_log(logpath, "no-codesign-identity");
+            daemon_log("no-codesign-identity");
             xpc_connection_cancel(listener);
             xpc_release(listener);
             return 77; /* 无签名环境 → skip 语义 */
         }
     }
-    /* 匿名 listener + endpoint（官方模式）：accept peer 后即下发 offer */
+    /* 匿名 listener + endpoint（官方模式）：endpoint 在 hello-ack 后经主连接下发 */
     anon = xpc_connection_create(NULL, NULL);
     if (anon == NULL) {
-        daemon_log(logpath, "anon-create-FAILED");
+        daemon_log("anon-create-FAILED");
         xpc_connection_cancel(listener);
         xpc_release(listener);
         return 2;
     }
-    ep = xpc_endpoint_create(anon);
-    if (ep == NULL) {
-        daemon_log(logpath, "endpoint-create-FAILED");
+    g_daemon_ep = xpc_endpoint_create(anon);
+    if (g_daemon_ep == NULL) {
+        daemon_log("endpoint-create-FAILED");
         xpc_connection_cancel(anon);
         xpc_release(anon);
         xpc_connection_cancel(listener);
         xpc_release(listener);
         return 2;
     }
-    daemon_log(logpath, "anon+endpoint-ok");
+    daemon_log("anon+endpoint-ok");
     xpc_connection_set_event_handler(anon, ^(xpc_object_t event) {
         if (event != NULL && xpc_get_type(event) == XPC_TYPE_CONNECTION) {
-            daemon_log(logpath, "ep-peer-accepted");
+            daemon_log("ep-peer-accepted");
             if (g_ep_peer != NULL) {
                 xpc_release(g_ep_peer);
             }
@@ -654,7 +685,7 @@ static int run_daemon_role(const char *service, const char *logpath, int use_req
                     if (k != NULL && strcmp(k, "endpoint-hello") == 0) {
                         xpc_object_t reply = xpc_dictionary_create(NULL, NULL, 0);
 
-                        daemon_log(logpath, "endpoint-hello-received");
+                        daemon_log("endpoint-hello-received");
                         xpc_dictionary_set_string(reply, "kind", "endpoint-ack");
                         xpc_connection_send_message(g_ep_peer, reply);
                         xpc_release(reply);
@@ -670,27 +701,17 @@ static int run_daemon_role(const char *service, const char *logpath, int use_req
         if (event != NULL && xpc_get_type(event) == XPC_TYPE_CONNECTION) {
             xpc_connection_t peer = (xpc_connection_t)event;
 
-            daemon_log(logpath, "peer-accepted");
+            daemon_log("peer-accepted");
             xpc_connection_set_event_handler(peer, ^(xpc_object_t ev) {
                 ipc_xpc_daemon_peer_event(peer, ev);
             });
             xpc_connection_resume(peer);
-            /* 官方 endpoint 模式：经既有连接下发新连接的 endpoint */
-            {
-                xpc_object_t offer = xpc_dictionary_create(NULL, NULL, 0);
-
-                xpc_dictionary_set_string(offer, "kind", "endpoint-offer");
-                xpc_dictionary_set_value(offer, "endpoint", ep);
-                xpc_connection_send_message(peer, offer);
-                xpc_release(offer);
-                daemon_log(logpath, "offer-sent");
-            }
         }
     });
     xpc_connection_resume(listener);
-    daemon_log(logpath, "dispatch-entered");
+    daemon_log("dispatch-entered");
     dispatch_main(); /* 常驻；bootout 结束 */
-    daemon_log(logpath, "dispatch-returned(UNEXPECTED)");
+    daemon_log("dispatch-returned(UNEXPECTED)");
     return 0;
 }
 
