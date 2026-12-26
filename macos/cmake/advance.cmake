@@ -35,17 +35,13 @@ if(IPC_LAB_MIG_EXECUTABLE)
   target_link_libraries(ipc_mig PUBLIC ipc_common)
   ipc_lab_apply_c_flags(ipc_mig)
 
-  # 测试注册待分发形态定稿（本轮 [MIG-DISPATCH] 日志留档后恢复）
-  option(IPC_LAB_MIG_TEST "Register test_mig (requires finalized dispatch style)" OFF)
-  if(IPC_LAB_MIG_TEST)
-    ipc_lab_add_test(test_mig
-      TIMEOUT 60
-      LABELS "ipc;advance;mig"
-      SERIAL
-      SOURCES tests/test_mig.c
-      LIBS ipc_mig ipc_mach_port
-    )
-  endif()
+  ipc_lab_add_test(test_mig
+    TIMEOUT 60
+    LABELS "ipc;advance;mig"
+    SERIAL
+    SOURCES tests/test_mig.c
+    LIBS ipc_mig ipc_mach_port
+  )
 else()
   message(STATUS "mig not found — M11 targets skipped")
 endif()

@@ -162,7 +162,9 @@ static void test_fileport_bad_fd(void)
 
     errno = 0;
     if (ipc_fileport_makeport(-1, &fp) != 0) {
-        IPC_ASSERT_MSG(errno == EBADF, "errno=%s", ipc_format_last_errno());
+        /* CI 实证：SPI 以 EINVAL 拒绝非法 fd（非 POSIX 惯例 EBADF），两者皆视为正确拒绝 */
+        IPC_ASSERT_MSG(errno == EBADF || errno == EINVAL, "errno=%s",
+                       ipc_format_last_errno());
     } else {
         /* SPI 未按 POSIX 语义返回错误：记日志不强求（留档） */
         ipc_out("[fileport] makeport(-1) unexpectedly succeeded\n");

@@ -18,6 +18,7 @@
 #include "ipc_mig_server.h"
 
 #include <mach/mach.h>
+#include <mach/mig.h>
 #include <pthread.h>
 
 #ifdef __cplusplus
@@ -26,12 +27,33 @@
 
 #define IPC_MIG_BUF_SIZE 4096
 
+/*
+ * 新式 mig（SDK 26 实证）以 const struct <prefix><subsystem>_subsystem 导出分发
+ * （无旧式 boolean_t ..._server demux 函数）。经 <mach/mig.h> 经典布局
+ * （start/end/maxsize/reserved/routine[]）按 msgh_id 索引得到 demux。
+ */
+static boolean_t ipc_mig_demux(mach_msg_header_t *In, mach_msg_header_t *Out)
+{
+    const mach_msg_id_t id = (mach_msg_id_t)In->msgh_id;
+
+    if (id >= ipc_mig_srv_ipc_lab_mig_subsystem.start &&
+        id < ipc_mig_srv_ipc_lab_mig_subsystem.end) {
+        mig_routine_t fn =
+            ipc_mig_srv_ipc_lab_mig_subsystem.routine[id - ipc_mig_srv_ipc_lab_mig_subsystem.start];
+
+        if (fn != NULL) {
+            return fn(In, Out);
+        }
+    }
+    return FALSE;
+}
+
 static void *mig_server_thread(void *arg)
 {
     mach_port_t recv = *(mach_port_t *)arg;
 
     /* 永不返回；进程退出时随线程终止。 */
-    (void)mach_msg_server(ipc_mig_srv_ipc_lab_mig_server, IPC_MIG_BUF_SIZE, recv, 0);
+    (void)mach_msg_server(ipc_mig_demux, IPC_MIG_BUF_SIZE, recv, 0);
     return NULL;
 }
 
