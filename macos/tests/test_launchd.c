@@ -114,8 +114,15 @@ static int ipc_m13_roundtrip(const char *service)
         const char *k = xpc_dictionary_get_string(reply, "kind");
 
         if (k == NULL || strcmp(k, "m13-ack") != 0) {
+            char *desc;
+
             rc = -3;
             ipc_out("[M13] reply kind=%s (expect m13-ack)\n", (k != NULL) ? k : "(null)");
+            desc = xpc_copy_description(reply);
+            if (desc != NULL) {
+                ipc_out("[M13] reply desc=%s\n", desc);
+                free(desc);
+            }
         }
     }
     if (reply != NULL) {

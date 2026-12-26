@@ -221,9 +221,16 @@ static int roundtrip_once(const char *service, const char *hello_kind,
         const char *k = xpc_dictionary_get_string(reply, "kind");
 
         if (k == NULL || strcmp(k, expect_ack) != 0) {
+            char *desc;
+
             rc = -3;
             ipc_out("[XPC] reply kind=%s (expect %s)\n",
                     (k != NULL) ? k : "(null)", expect_ack);
+            desc = xpc_copy_description(reply);
+            if (desc != NULL) {
+                ipc_out("[XPC] reply desc=%s\n", desc);
+                free(desc);
+            }
         }
     }
     if (rc != 0) {
